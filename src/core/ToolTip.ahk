@@ -17,11 +17,3 @@ class NotificationManager {
         TrayTip(message, title, icon)
     }
 }
-
-ShowTransientToolTip(message, durationMs := "") {
-    NotificationManager.ShowTransient(message, durationMs)
-}
-
-RemoveToolTip() {
-    NotificationManager.Clear()
-}

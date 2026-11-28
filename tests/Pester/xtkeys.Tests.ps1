@@ -3,6 +3,8 @@ Describe "Repository Structure and Integrity" {
         $RepoRoot = Resolve-Path "$PSScriptRoot\..\.."
         $XtkeysScript = "$RepoRoot\xtkeys.ps1"
         $InstallScript = "$RepoRoot\install.ps1"
+        $BuildScript = "$RepoRoot\build.ps1"
+        $CorePsScript = "$RepoRoot\src\ps\Core.ps1"
         $DefaultConfig = "$RepoRoot\config\default.config.json"
     }
 
@@ -32,21 +34,34 @@ Describe "Repository Structure and Integrity" {
             "$RepoRoot\src\actions\AppActions.ahk",
             "$RepoRoot\src\actions\AudioActions.ahk",
             "$RepoRoot\src\actions\UtilityActions.ahk",
-            "$RepoRoot\src\bindings\Hotkeys.ahk"
+            "$RepoRoot\src\bindings\Hotkeys.ahk",
+            "$RepoRoot\src\ps\Core.ps1",
+            "$RepoRoot\src\ps\install.template.ps1",
+            "$RepoRoot\src\ps\xtkeys.template.ps1"
         )
         foreach ($file in $required) {
             if (-not (Test-Path $file)) { throw "Missing required module: $file" }
         }
     }
 
-    It "Should have valid PowerShell syntax in CLI scripts" {
-        $errors = $null
-        [System.Management.Automation.Language.Parser]::ParseFile($XtkeysScript, [ref]$null, [ref]$errors)
-        if ($errors.Count -gt 0) { throw "Syntax error in ${XtkeysScript}: $($errors | Out-String)" }
+    It "Should have valid PowerShell syntax in CLI and build scripts" {
+        foreach ($scriptPath in @($XtkeysScript, $InstallScript, $BuildScript, $CorePsScript)) {
+            $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$errors)
+            if ($errors.Count -gt 0) { throw "Syntax error in ${scriptPath}: $($errors | Out-String)" }
+        }
+    }
 
-        $errors = $null
-        [System.Management.Automation.Language.Parser]::ParseFile($InstallScript, [ref]$null, [ref]$errors)
-        if ($errors.Count -gt 0) { throw "Syntax error in ${InstallScript}: $($errors | Out-String)" }
+    It "Should use Programs\xtkeys consistently in CLI scripts" {
+        foreach ($scriptPath in @($XtkeysScript, $InstallScript)) {
+            $raw = Get-Content -Raw $scriptPath
+            if ($raw -match "'xtkeys\\xtkeys\.ps1'") {
+                throw "Stale non-Programs path found in $scriptPath"
+            }
+            if ($raw -notmatch "Programs\\xtkeys\\xtkeys\.ps1") {
+                throw "Expected Programs\xtkeys\xtkeys.ps1 path missing in $scriptPath"
+            }
+        }
     }
 
     It "Should pass AutoHotkey v2 syntax validation" {

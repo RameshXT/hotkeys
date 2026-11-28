@@ -92,8 +92,3 @@ class Win32 {
         }
     }
 }
-
-ResolveNativePath(cmd) => Win32.ResolveNativePath(cmd)
-SearchSystemPath(exe) => Win32.SearchSystemPath(exe)
-SmartRun(target, args := "", dir := "") => Win32.SmartRun(target, args, dir)
-IsProtectedWindowClass(cls) => Win32.IsProtectedWindowClass(cls)

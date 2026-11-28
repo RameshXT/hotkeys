@@ -176,6 +176,3 @@ class WindowManager {
         return targetHwnd != 0
     }
 }
-
-LaunchAndMaximize(path, ident := "", timeout := "", friendly := "") => WindowManager.LaunchAndMaximize(path, ident, timeout, friendly)
-LaunchAndPosition(cmd, dir := "") => WindowManager.LaunchAndPosition(cmd, dir)

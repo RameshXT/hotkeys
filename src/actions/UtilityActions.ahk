@@ -103,6 +103,3 @@ class UtilityActions {
         }
     }
 }
-
-ConvertToWSLPath(winPath) => UtilityActions.ConvertToWSLPath(winPath)
-ExtractSelectedZip() => UtilityActions.ExtractSelectedZip()

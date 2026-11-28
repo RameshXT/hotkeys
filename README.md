@@ -1,6 +1,6 @@
 # hotkeys
 
-> Advanced AutoHotkey system — context-aware app launching, audio switching, system automation, and safe window management for Windows.
+> Advanced AutoHotkey system: context-aware app launching, audio switching, system automation, and safe window management for Windows.
 
 ---
 
@@ -16,15 +16,15 @@ That's it. Hotkeys are active immediately. No admin rights needed.
 
 ### Dev / Feature Branch Install
 
-To install from a specific feature/dev release:
+To install from a specific feature/dev release (replace `<branch>` with the branch name):
 
 ```powershell
-irm https://github.com/RameshXT/hotkeys/releases/download/dev-feat-refactor/install.ps1 | iex
+irm https://github.com/RameshXT/hotkeys/releases/download/dev-<branch>/install.ps1 | iex
 ```
 
 > **What it does automatically:**
-> - Installs AutoHotkey v2.0.26 (if not already installed)
-> - Downloads and verifies `hotkeys.ahk`
+> - Installs AutoHotkey v2.0.32 (if not already installed; minimum v2.0.26)
+> - Downloads and SHA-256 verifies `hotkeys.ahk` and CLI scripts
 > - Registers `xtkeys` as a global command in your terminal
 > - Creates a Startup shortcut so hotkeys launch on every login
 

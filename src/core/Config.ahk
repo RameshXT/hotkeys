@@ -17,12 +17,16 @@ class Config {
     static AUDIO_MIC_3 := "Array"
 
     static Init() {
-        this.DOUBLE_PRESS_DELAY := this.GetEnvInt("AHK_DOUBLE_PRESS_DELAY", 400)
-        this.LONG_PRESS_THRESHOLD := this.GetEnvInt("AHK_LONG_PRESS_THRESHOLD", 600)
-        this.TOOLTIP_DURATION_MS := this.GetEnvInt("AHK_TOOLTIP_DURATION_MS", 2000)
-        this.WINDOW_WAIT_TIMEOUT := this.GetEnvInt("AHK_WINDOW_WAIT_TIMEOUT", 5)
-        this.WATCHDOG_INTERVAL_MS := this.GetEnvInt("AHK_WATCHDOG_INTERVAL_MS", 30000)
-        this.WATCHDOG_ENABLED := this.GetEnvInt("AHK_WATCHDOG_ENABLED", 1) ? true : false
+        jsonCfg := this.LoadJsonConfig()
+        general := (jsonCfg is Map && jsonCfg.Has("general") && jsonCfg["general"] is Map) ? jsonCfg["general"] : Map()
+
+        this.DOUBLE_PRESS_DELAY := this.GetEnvInt("AHK_DOUBLE_PRESS_DELAY", this.GetMapInt(general, "doublePressDelayMs", 400))
+        this.LONG_PRESS_THRESHOLD := this.GetEnvInt("AHK_LONG_PRESS_THRESHOLD", this.GetMapInt(general, "longPressThresholdMs", 600))
+        this.TOOLTIP_DURATION_MS := this.GetEnvInt("AHK_TOOLTIP_DURATION_MS", this.GetMapInt(general, "tooltipDurationMs", 2000))
+        this.WINDOW_WAIT_TIMEOUT := this.GetEnvInt("AHK_WINDOW_WAIT_TIMEOUT", this.GetMapInt(general, "windowWaitTimeoutSec", 5))
+        this.WATCHDOG_INTERVAL_MS := this.GetEnvInt("AHK_WATCHDOG_INTERVAL_MS", this.GetMapInt(general, "watchdogIntervalMs", 30000))
+        defaultWatchdog := this.GetMapBool(general, "watchdogEnabled", true) ? 1 : 0
+        this.WATCHDOG_ENABLED := this.GetEnvInt("AHK_WATCHDOG_ENABLED", defaultWatchdog) ? true : false
         this.LOGS_DIR := this.GetEnvString("AHK_LOGS_DIR", A_ScriptDir . "\logs")
 
         this.AUDIO_DEVICE_1 := this.GetEnvString("AHK_AUDIO_DEVICE_1", "Surround")
@@ -31,6 +35,176 @@ class Config {
         this.AUDIO_MIC_1 := this.GetEnvString("AHK_AUDIO_MIC_1", "Microphone (Realtek(R) Audio)")
         this.AUDIO_MIC_2 := this.GetEnvString("AHK_AUDIO_MIC_2", "Razer")
         this.AUDIO_MIC_3 := this.GetEnvString("AHK_AUDIO_MIC_3", "Array")
+    }
+
+    static LoadJsonConfig() {
+        candidates := [
+            A_ScriptDir . "\config.json",
+            A_ScriptDir . "\config\default.config.json",
+            A_ScriptDir . "\..\config\default.config.json"
+        ]
+        for path in candidates {
+            if FileExist(path) {
+                try {
+                    raw := FileRead(path, "UTF-8")
+                    pos := 1
+                    parsed := this.ParseJsonValue(raw, &pos)
+                    if (parsed is Map)
+                        return parsed
+                } catch {
+                    return Map()
+                }
+            }
+        }
+        return Map()
+    }
+
+    static SkipJsonWhitespace(str, &pos) {
+        len := StrLen(str)
+        while (pos <= len) {
+            ch := SubStr(str, pos, 1)
+            if (ch = " " || ch = "`t" || ch = "`n" || ch = "`r")
+                pos += 1
+            else
+                break
+        }
+    }
+
+    static ParseJsonValue(str, &pos) {
+        this.SkipJsonWhitespace(str, &pos)
+        if (pos > StrLen(str))
+            return ""
+        ch := SubStr(str, pos, 1)
+        if (ch = "{")
+            return this.ParseJsonObject(str, &pos)
+        if (ch = "[")
+            return this.ParseJsonArray(str, &pos)
+        if (ch = '"')
+            return this.ParseJsonString(str, &pos)
+        if (SubStr(str, pos, 4) = "true") {
+            pos += 4
+            return true
+        }
+        if (SubStr(str, pos, 5) = "false") {
+            pos += 5
+            return false
+        }
+        if (SubStr(str, pos, 4) = "null") {
+            pos += 4
+            return ""
+        }
+        if (RegExMatch(str, "A)-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", &m, pos)) {
+            pos += StrLen(m[0])
+            return InStr(m[0], ".") || InStr(m[0], "e") || InStr(m[0], "E") ? Float(m[0]) : Integer(m[0])
+        }
+        throw ValueError("Unexpected JSON token at position " . pos)
+    }
+
+    static ParseJsonObject(str, &pos) {
+        obj := Map()
+        pos += 1
+        this.SkipJsonWhitespace(str, &pos)
+        if (SubStr(str, pos, 1) = "}") {
+            pos += 1
+            return obj
+        }
+        len := StrLen(str)
+        while (pos <= len) {
+            this.SkipJsonWhitespace(str, &pos)
+            key := this.ParseJsonString(str, &pos)
+            this.SkipJsonWhitespace(str, &pos)
+            if (SubStr(str, pos, 1) != ":")
+                throw ValueError("Expected ':' in JSON object at " . pos)
+            pos += 1
+            obj[key] := this.ParseJsonValue(str, &pos)
+            this.SkipJsonWhitespace(str, &pos)
+            ch := SubStr(str, pos, 1)
+            if (ch = "}") {
+                pos += 1
+                return obj
+            }
+            if (ch != ",")
+                throw ValueError("Expected ',' or '}' in JSON object at " . pos)
+            pos += 1
+        }
+        return obj
+    }
+
+    static ParseJsonArray(str, &pos) {
+        arr := []
+        pos += 1
+        this.SkipJsonWhitespace(str, &pos)
+        if (SubStr(str, pos, 1) = "]") {
+            pos += 1
+            return arr
+        }
+        len := StrLen(str)
+        while (pos <= len) {
+            arr.Push(this.ParseJsonValue(str, &pos))
+            this.SkipJsonWhitespace(str, &pos)
+            ch := SubStr(str, pos, 1)
+            if (ch = "]") {
+                pos += 1
+                return arr
+            }
+            if (ch != ",")
+                throw ValueError("Expected ',' or ']' in JSON array at " . pos)
+            pos += 1
+        }
+        return arr
+    }
+
+    static ParseJsonString(str, &pos) {
+        if (SubStr(str, pos, 1) != '"')
+            throw ValueError("Expected quote at position " . pos)
+        pos += 1
+        out := ""
+        len := StrLen(str)
+        while (pos <= len) {
+            ch := SubStr(str, pos, 1)
+            if (ch = '"') {
+                pos += 1
+                return out
+            }
+            if (ch = "\") {
+                pos += 1
+                esc := SubStr(str, pos, 1)
+                if (esc = '"' || esc = "\" || esc = "/")
+                    out .= esc
+                else if (esc = "b")
+                    out .= "`b"
+                else if (esc = "f")
+                    out .= "`f"
+                else if (esc = "n")
+                    out .= "`n"
+                else if (esc = "r")
+                    out .= "`r"
+                else if (esc = "t")
+                    out .= "`t"
+                else if (esc = "u") {
+                    hex := SubStr(str, pos + 1, 4)
+                    out .= Chr(Integer("0x" . hex))
+                    pos += 4
+                } else
+                    out .= esc
+            } else {
+                out .= ch
+            }
+            pos += 1
+        }
+        throw ValueError("Unterminated JSON string")
+    }
+
+    static GetMapInt(m, key, defaultValue) {
+        if (m is Map && m.Has(key) && IsInteger(m[key]))
+            return Integer(m[key])
+        return defaultValue
+    }
+
+    static GetMapBool(m, key, defaultValue) {
+        if (m is Map && m.Has(key))
+            return m[key] ? true : false
+        return defaultValue
     }
 
     static GetEnvInt(varName, defaultValue) {

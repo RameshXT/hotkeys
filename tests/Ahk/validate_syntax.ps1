@@ -10,6 +10,8 @@ param(
 
 if (-not $AhkPath) {
     $possiblePaths = @(
+        "$env:LOCALAPPDATA\Programs\xtkeys\ahk\AutoHotkey64.exe",
+        "$env:LOCALAPPDATA\Programs\xtkeys\ahk\AutoHotkey32.exe",
         "$env:LOCALAPPDATA\xtkeys\ahk\AutoHotkey64.exe",
         "$env:LOCALAPPDATA\xtkeys\ahk\AutoHotkey32.exe",
         "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey64.exe",
@@ -43,7 +45,7 @@ $entryPoint = "$root\src\main.ahk"
 
 if (Test-Path $entryPoint) {
     Write-Host "Validating $entryPoint..." -ForegroundColor Gray
-    $process = Start-Process -FilePath $AhkPath -ArgumentList "/validate `"$entryPoint`"" -NoNewWindow -PassThru -Wait
+    $process = Start-Process -FilePath $AhkPath -ArgumentList "/ErrorStdOut /validate `"$entryPoint`"" -NoNewWindow -PassThru -Wait
     if ($process.ExitCode -ne 0) {
         Write-Error "AHK syntax validation failed on $entryPoint with exit code $($process.ExitCode)"
         exit $process.ExitCode
@@ -54,7 +56,7 @@ if (Test-Path $entryPoint) {
 $bundled = "$root\hotkeys.ahk"
 if (Test-Path $bundled) {
     Write-Host "Validating $bundled..." -ForegroundColor Gray
-    $process = Start-Process -FilePath $AhkPath -ArgumentList "/validate `"$bundled`"" -NoNewWindow -PassThru -Wait
+    $process = Start-Process -FilePath $AhkPath -ArgumentList "/ErrorStdOut /validate `"$bundled`"" -NoNewWindow -PassThru -Wait
     if ($process.ExitCode -ne 0) {
         Write-Error "AHK syntax validation failed on $bundled with exit code $($process.ExitCode)"
         exit $process.ExitCode

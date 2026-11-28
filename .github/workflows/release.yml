@@ -18,10 +18,12 @@ jobs:
     env:
       CERTIFICATE_BASE64: ${{ secrets.CERTIFICATE_BASE64 }}
       CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
+      AHK_VERSION: '2.0.32'
+      AHK_ZIP_SHA256: '384A4C125E8D7B5B77DDBD5A593EC761D3E9E96E97A95931CF56E9A077FDA114'
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Clean Branch Name for Tag
         if: github.ref_name != 'main'
@@ -29,6 +31,27 @@ jobs:
         run: |
           CLEANED_BRANCH=$(echo "${{ github.ref_name }}" | sed 's/\//-/g')
           echo "DEV_TAG=dev-$CLEANED_BRANCH" >> $GITHUB_ENV
+
+      - name: Setup AutoHotkey v2 & PSScriptAnalyzer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
+
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -Repository PSGallery
+          }
+
+          $ahkDir = Join-Path $env:RUNNER_TEMP 'ahk'
+          $ahkZip = Join-Path $env:RUNNER_TEMP 'ahk.zip'
+          $ahkUrl = "https://github.com/AutoHotkey/AutoHotkey/releases/download/v$($env:AHK_VERSION)/AutoHotkey_$($env:AHK_VERSION).zip"
+          Invoke-WebRequest -Uri $ahkUrl -OutFile $ahkZip -UseBasicParsing
+          $actualHash = (Get-FileHash -Path $ahkZip -Algorithm SHA256).Hash.ToUpper()
+          if ($actualHash -ne $env:AHK_ZIP_SHA256) {
+            throw "AutoHotkey ZIP SHA-256 mismatch: expected $($env:AHK_ZIP_SHA256), got $actualHash"
+          }
+          Expand-Archive -Path $ahkZip -DestinationPath $ahkDir -Force
+          Add-Content -Path $env:GITHUB_PATH -Value $ahkDir
 
       - name: Import Code-Signing Certificate
         if: ${{ env.CERTIFICATE_BASE64 != '' }}
@@ -42,16 +65,20 @@ jobs:
           $store.Close()
           Add-Content -Path $env:GITHUB_ENV -Value "SIGNING_CERT_THUMBPRINT=$($pfx.Thumbprint)"
 
-      - name: Run Test Suite
-        shell: powershell
-        run: Invoke-Pester .\tests\Pester\xtkeys.Tests.ps1
-
       - name: Run Build Script
         shell: powershell
         run: .\build.ps1
 
+      - name: Run Test Suite
+        shell: powershell
+        run: |
+          $res = Invoke-Pester .\tests\Pester\xtkeys.Tests.ps1 -PassThru
+          if ($null -eq $res -or $res.FailedCount -gt 0 -or $res.TotalCount -eq 0) {
+            throw "Pester suite failed ($($res.FailedCount) failed, $($res.TotalCount) total)."
+          }
+
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || (github.ref_name == 'main' && 'latest' || env.DEV_TAG) }}
           name: ${{ github.ref_type == 'tag' && github.ref_name || (github.ref_name == 'main' && 'Latest' || format('Dev Release - {0}', github.ref_name)) }}
@@ -68,7 +95,8 @@ jobs:
             | File | Description |
             |---|---|
             | `hotkeys.ahk` | The AutoHotkey script |
-            | `hotkeys.sha256` | SHA-256 checksum for verification |
+            | `hotkeys.sha256` | SHA-256 checksum for `hotkeys.ahk` |
+            | `checksums.sha256` | SHA-256 checksums for all release artifacts |
             | `install.ps1` | The one-time installer script |
             | `xtkeys.ps1` | Runtime management CLI tool |
             | `hotkeys.zip` | Full bundle (ahk + installer) |
@@ -78,6 +106,7 @@ jobs:
           files: |
             dist/hotkeys.ahk
             dist/hotkeys.sha256
+            dist/checksums.sha256
             dist/install.ps1
             dist/xtkeys.ps1
             dist/hotkeys.zip

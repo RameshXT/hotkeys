@@ -155,7 +155,3 @@ class ShellExplorer {
         return path
     }
 }
-
-GetExplorerPath() => ShellExplorer.GetActiveExplorerPath()
-GetSelectedFilePath() => ShellExplorer.GetSelectedFilePath()
-GetValidExplorerPath() => ShellExplorer.GetValidExplorerPath()

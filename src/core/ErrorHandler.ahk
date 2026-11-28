@@ -36,7 +36,3 @@ class ErrorHandler {
         }
     }
 }
-
-ShowLaunchError(prefix, err) {
-    ErrorHandler.HandleLaunchError(prefix, err)
-}

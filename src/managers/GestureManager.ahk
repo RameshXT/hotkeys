@@ -57,13 +57,3 @@ class GestureManager {
         }
     }
 }
-
-class DoublePressManager {
-    static Handle(key, singlePressCallback := "", doublePressCallback := "") {
-        GestureManager.HandleDoublePress(key, singlePressCallback, doublePressCallback)
-    }
-}
-
-HandleContextHotkey(key, name, path, sArgs := "", dPre := "") {
-    GestureManager.HandleContextHotkey(key, name, path, sArgs, dPre)
-}

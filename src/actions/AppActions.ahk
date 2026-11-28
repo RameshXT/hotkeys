@@ -95,8 +95,3 @@ class AppActions {
             "7.1 Surround Sound", razer71Dir)
     }
 }
-
-RunApp(path, args := "", name := "", dir := "") => AppActions.Run(path, args, name, dir)
-RunAppAndNotify(path, args, name) => AppActions.RunAndNotify(path, args, name)
-LaunchMicrosoftStore() => AppActions.LaunchMicrosoftStore()
-LaunchRazer71() => AppActions.LaunchRazer71()
