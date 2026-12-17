@@ -1614,6 +1614,17 @@ if (Config.WATCHDOG_ENABLED) {
     }
 }
 
+!h:: {
+    headlampPath := AppResolver.Get("Headlamp", "Headlamp.exe", [
+        "%LocalAppData%\Programs\Headlamp\Headlamp.exe",
+        "%ProgramFiles%\Headlamp\Headlamp.exe",
+        "%StartMenu%\Programs\Headlamp.lnk",
+        "%StartMenuCommon%\Programs\Headlamp.lnk"
+    ])
+    NotificationManager.ShowTransient("Headlamp")
+    WindowManager.LaunchAndMaximize(headlampPath, "ahk_exe Headlamp.exe", Config.WINDOW_WAIT_TIMEOUT, "Headlamp")
+}
+
 !i:: {
     instagramPath := AppResolver.Get("Instagram", "", [
         "%AppData%\Microsoft\Windows\Start Menu\Programs\Chrome Apps\Instagram.lnk",

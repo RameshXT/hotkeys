@@ -68,6 +68,7 @@ powershell -ExecutionPolicy Bypass -File .\xtkeys.ps1 install
 | **Alt + C** | Google Chrome | - | **Incognito Mode** (Hold >600ms) |
 | **Alt + E** | Outlook (Auto-Maximize) | - | - |
 | **Alt + G** | Git Bash | Open in active Explorer folder | - |
+| **Alt + H** | Headlamp (Auto-Maximize) | - | - |
 | **Alt + I** | Instagram (Auto-Maximize) | - | - |
 | **Alt + M** | Microsoft Store | - | - |
 | **Alt + N** | Notepad | - | - |
