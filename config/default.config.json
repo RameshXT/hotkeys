@@ -45,8 +45,8 @@
     },
     "autoSwitch": {
       "enabled": true,
-      "pollIntervalMs": 1000,
-      "debounceMs": 700,
+      "pollIntervalMs": 250,
+      "debounceMs": 250,
       "headphoneEndpoint": "Headphones (Realtek(R) Audio)",
       "pluggedInProfile": "sony",
       "unpluggedProfile": "heat",

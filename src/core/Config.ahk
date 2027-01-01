@@ -85,8 +85,8 @@ class Config {
         defaultAuto := this.GetMapBool(autoCfg, "enabled", true) ? 1 : 0
         this.AUDIO_AUTOSWITCH := Map(
             "enabled", this.GetEnvInt("AHK_AUDIO_AUTOSWITCH_ENABLED", defaultAuto) ? true : false,
-            "pollIntervalMs", Max(250, this.GetMapInt(autoCfg, "pollIntervalMs", 1000)),
-            "debounceMs", Max(0, this.GetMapInt(autoCfg, "debounceMs", 700)),
+            "pollIntervalMs", Max(250, this.GetMapInt(autoCfg, "pollIntervalMs", 250)),
+            "debounceMs", Max(0, this.GetMapInt(autoCfg, "debounceMs", 250)),
             "headphoneEndpoint", this.GetMapString(autoCfg, "headphoneEndpoint", "Headphones (Realtek(R) Audio)"),
             "pluggedInProfile", this.GetMapString(autoCfg, "pluggedInProfile", "sony"),
             "unpluggedProfile", this.GetMapString(autoCfg, "unpluggedProfile", "heat"),
