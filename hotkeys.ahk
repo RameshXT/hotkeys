@@ -17,15 +17,18 @@ class Config {
     static LOGS_DIR := A_ScriptDir . "\logs"
 
     static AUDIO_DEVICE_1 := "Surround"
-    static AUDIO_DEVICE_2 := "Resound"
+    static AUDIO_DEVICE_2 := "Headphones (Resound)"
     static AUDIO_DEVICE_3 := "Speakers (Realtek"
     static AUDIO_MIC_1 := "Microphone (Realtek(R) Audio)"
     static AUDIO_MIC_2 := "Razer"
     static AUDIO_MIC_3 := "Array"
+    static AUDIO_PROFILES := Map()
 
     static Init() {
         jsonCfg := this.LoadJsonConfig()
         general := (jsonCfg is Map && jsonCfg.Has("general") && jsonCfg["general"] is Map) ? jsonCfg["general"] : Map()
+        audio := (jsonCfg is Map && jsonCfg.Has("audio") && jsonCfg["audio"] is Map) ? jsonCfg["audio"] : Map()
+        devices := (audio.Has("devices") && audio["devices"] is Map) ? audio["devices"] : Map()
 
         this.DOUBLE_PRESS_DELAY := this.GetEnvInt("AHK_DOUBLE_PRESS_DELAY", this.GetMapInt(general, "doublePressDelayMs", 400))
         this.LONG_PRESS_THRESHOLD := this.GetEnvInt("AHK_LONG_PRESS_THRESHOLD", this.GetMapInt(general, "longPressThresholdMs", 600))
@@ -36,12 +39,44 @@ class Config {
         this.WATCHDOG_ENABLED := this.GetEnvInt("AHK_WATCHDOG_ENABLED", defaultWatchdog) ? true : false
         this.LOGS_DIR := this.GetEnvString("AHK_LOGS_DIR", A_ScriptDir . "\logs")
 
-        this.AUDIO_DEVICE_1 := this.GetEnvString("AHK_AUDIO_DEVICE_1", "Surround")
-        this.AUDIO_DEVICE_2 := this.GetEnvString("AHK_AUDIO_DEVICE_2", "Resound")
-        this.AUDIO_DEVICE_3 := this.GetEnvString("AHK_AUDIO_DEVICE_3", "Speakers (Realtek")
-        this.AUDIO_MIC_1 := this.GetEnvString("AHK_AUDIO_MIC_1", "Microphone (Realtek(R) Audio)")
-        this.AUDIO_MIC_2 := this.GetEnvString("AHK_AUDIO_MIC_2", "Razer")
+        sonyCfg := this.GetSubMap(devices, "sony")
+        bsCfg := this.GetSubMap(devices, "blackShark")
+        resoundCfg := this.GetSubMap(devices, "resound")
+        heatCfg := this.GetSubMap(devices, "heat")
+
+        this.AUDIO_DEVICE_1 := this.GetEnvString("AHK_AUDIO_DEVICE_1", this.GetMapString(sonyCfg, "playback", "Surround"))
+        this.AUDIO_DEVICE_2 := this.GetEnvString("AHK_AUDIO_DEVICE_2", this.GetMapString(resoundCfg, "playback", "Headphones (Resound)"))
+        this.AUDIO_DEVICE_3 := this.GetEnvString("AHK_AUDIO_DEVICE_3", this.GetMapString(heatCfg, "playback", "Speakers (Realtek"))
+        this.AUDIO_MIC_1 := this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(sonyCfg, "mic", "Microphone (Realtek(R) Audio)"))
+        this.AUDIO_MIC_2 := this.GetEnvString("AHK_AUDIO_MIC_2", this.GetMapString(bsCfg, "mic", "Razer"))
         this.AUDIO_MIC_3 := this.GetEnvString("AHK_AUDIO_MIC_3", "Array")
+
+        this.AUDIO_PROFILES := Map(
+            "sony", Map(
+                "playback", this.AUDIO_DEVICE_1,
+                "mic", this.AUDIO_MIC_1,
+                "volume", this.GetMapVolume(sonyCfg, "volume", 30),
+                "label", this.GetMapString(sonyCfg, "label", "Sony MDRX-50")
+            ),
+            "blackShark", Map(
+                "playback", this.GetEnvString("AHK_AUDIO_DEVICE_1", this.GetMapString(bsCfg, "playback", "Surround")),
+                "mic", this.AUDIO_MIC_2,
+                "volume", this.GetMapVolume(bsCfg, "volume", ""),
+                "label", this.GetMapString(bsCfg, "label", "Black Shark V2")
+            ),
+            "resound", Map(
+                "playback", this.AUDIO_DEVICE_2,
+                "mic", this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(resoundCfg, "mic", "Microphone (Realtek(R) Audio)")),
+                "volume", this.GetMapVolume(resoundCfg, "volume", 100),
+                "label", this.GetMapString(resoundCfg, "label", "Resound")
+            ),
+            "heat", Map(
+                "playback", this.AUDIO_DEVICE_3,
+                "mic", this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(heatCfg, "mic", "Microphone (Realtek(R) Audio)")),
+                "volume", this.GetMapVolume(heatCfg, "volume", 100),
+                "label", this.GetMapString(heatCfg, "label", "Heat")
+            )
+        )
     }
 
     static LoadJsonConfig() {
@@ -200,6 +235,29 @@ class Config {
             pos += 1
         }
         throw ValueError("Unterminated JSON string")
+    }
+
+    static GetSubMap(m, key) {
+        if (m is Map && m.Has(key) && m[key] is Map)
+            return m[key]
+        return Map()
+    }
+
+    static GetMapString(m, key, defaultValue) {
+        if (m is Map && m.Has(key) && m[key] != "")
+            return String(m[key])
+        return defaultValue
+    }
+
+    static GetMapVolume(m, key, defaultValue) {
+        if (m is Map && m.Has(key)) {
+            val := m[key]
+            if (val = "")
+                return ""
+            if (IsNumber(val) && val >= 0 && val <= 100)
+                return val
+        }
+        return defaultValue
     }
 
     static GetMapInt(m, key, defaultValue) {
@@ -659,65 +717,99 @@ class ShellExplorer {
 }
 
 class AudioEndpoint {
+    static CLSID_MMDeviceEnumerator := "{BCDE0395-E52F-467C-8E3D-C4579291692E}"
+    static IID_IMMDeviceEnumerator := "{A95664D2-9614-4F35-A746-DE8DB63617E6}"
+    static CLSID_PolicyConfigClient := "{870AF99C-171D-4F9E-AF0D-E63DF40C2BC9}"
+    static IID_IPolicyConfig := "{F8679F50-850A-41CF-9C72-430F290290C8}"
+    static PKEY_FriendlyName_FMTID := "{A45C254E-DF1C-4EFD-8020-67D146A850E0}"
+    static PKEY_FriendlyName_PID := 14
+    static DEVICE_STATE_ACTIVE := 1
+
     static volumeHistory := Map()
     static lastDevice := ""
 
     static Init() {
+        deviceEnumerator := 0
         try {
-            initVol := SoundGetVolume()
-            if (Round(initVol) = 25) {
-                this.lastDevice := "Sony MDRX-50"
-                this.volumeHistory["Sony MDRX-50"] := 25
-            } else {
-                this.lastDevice := "Black Shark V2"
-                this.volumeHistory["Black Shark V2"] := initVol
+            deviceEnumerator := ComObject(this.CLSID_MMDeviceEnumerator, this.IID_IMMDeviceEnumerator)
+            defaultId := this.GetDefaultEndpointId(deviceEnumerator, 0)
+            if (defaultId = "")
+                return
+
+            result := this.FindEndpoint(deviceEnumerator, 0, "", defaultId)
+            defaultName := result["defaultName"]
+            if (defaultName = "")
+                return
+
+            for _, profile in Config.AUDIO_PROFILES {
+                if (InStr(defaultName, profile["playback"])) {
+                    ; Surround is shared by Sony and Black Shark V2, so leave lastDevice empty until switched.
+                    if (profile["playback"] != Config.AUDIO_DEVICE_1) {
+                        this.lastDevice := profile["label"]
+                        try this.volumeHistory[this.lastDevice] := SoundGetVolume("", defaultName)
+                    }
+                    break
+                }
             }
         } catch {
+        } finally {
+            deviceEnumerator := 0
         }
     }
 
-    static SwitchOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "") {
-        deviceEnumerator := 0
-        devicesCollection := 0
+    static BuildFriendlyNamePropKey() {
+        keyGUID := Buffer(16, 0)
+        DllCall("Ole32\CLSIDFromString", "str", this.PKEY_FriendlyName_FMTID, "ptr", keyGUID)
+        propKey := Buffer(20, 0)
+        DllCall("RtlMoveMemory", "ptr", propKey, "ptr", keyGUID, "ptr", 16)
+        NumPut("uint", this.PKEY_FriendlyName_PID, propKey, 16)
+        return propKey
+    }
+
+    static GetDefaultEndpointId(deviceEnumerator, dataFlow) {
+        defaultDevice := 0
+        idPtr := 0
+        defaultId := ""
         try {
-            deviceEnumerator := ComObject("{BCDE0395-E52F-467C-8E3D-C4579291692E}",
-                "{A95664D2-9614-4F35-A746-DE8DB63617E6}")
-
-            ComCall(3, deviceEnumerator, "int", 0, "uint", 1, "ptr*", &devicesCollection := 0)
-
-            count := 0
-            ComCall(3, devicesCollection, "uint*", &count)
-
-            targetId := ""
-            targetName := ""
-            defaultFriendlyName := ""
-
-            defaultId := ""
-            defaultDevice := 0
-            defaultIdPtr := 0
-            try {
-                ComCall(4, deviceEnumerator, "int", 0, "int", 0, "ptr*", &defaultDevice := 0)
-                if (defaultDevice) {
-                    ComCall(5, defaultDevice, "ptr*", &defaultIdPtr)
-                    if (defaultIdPtr) {
-                        defaultId := StrGet(defaultIdPtr, "UTF-16")
-                        DllCall("Ole32\CoTaskMemFree", "ptr", defaultIdPtr)
-                        defaultIdPtr := 0
-                    }
+            ComCall(4, deviceEnumerator, "int", dataFlow, "int", 0, "ptr*", &defaultDevice := 0)
+            if (defaultDevice) {
+                ComCall(5, defaultDevice, "ptr*", &idPtr)
+                if (idPtr) {
+                    defaultId := StrGet(idPtr, "UTF-16")
+                    DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
+                    idPtr := 0
                 }
-            } finally {
-                if (defaultIdPtr)
-                    DllCall("Ole32\CoTaskMemFree", "ptr", defaultIdPtr)
-                if (defaultDevice)
-                    ObjRelease(defaultDevice)
             }
+        } catch {
+        } finally {
+            if (idPtr)
+                DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
+            if (defaultDevice)
+                ObjRelease(defaultDevice)
+        }
+        return defaultId
+    }
+
+    static FindEndpoint(deviceEnumerator, dataFlow, nameSubstr, defaultId := "") {
+        collection := 0
+        targetId := ""
+        targetName := ""
+        defaultName := ""
+        exactMatched := false
+        propKey := this.BuildFriendlyNamePropKey()
+
+        try {
+            ComCall(3, deviceEnumerator, "int", dataFlow, "uint", this.DEVICE_STATE_ACTIVE, "ptr*", &collection := 0)
+            count := 0
+            ComCall(3, collection, "uint*", &count)
 
             loop count {
                 device := 0
                 propertyStore := 0
                 idPtr := 0
+                propVariant := Buffer(24, 0)
                 try {
-                    ComCall(4, devicesCollection, "uint", A_Index - 1, "ptr*", &device := 0)
+                    ComCall(4, collection, "uint", A_Index - 1, "ptr*", &device := 0)
                     if (!device)
                         continue
 
@@ -732,30 +824,30 @@ class AudioEndpoint {
                     if (!propertyStore)
                         continue
 
-                    keyGUID := Buffer(16)
-                    DllCall("Ole32\CLSIDFromString", "str", "{A45C254E-DF1C-4EFD-8020-67D146A850E0}", "ptr", keyGUID)
-                    propKey := Buffer(20)
-                    DllCall("RtlMoveMemory", "ptr", propKey, "ptr", keyGUID, "ptr", 16)
-                    NumPut("uint", 14, propKey, 16)
-
-                    propVariant := Buffer(24, 0)
                     ComCall(5, propertyStore, "ptr", propKey, "ptr", propVariant)
-
                     friendlyName := ""
                     if (NumGet(propVariant, 0, "ushort") = 31) {
                         namePtr := NumGet(propVariant, 8, "ptr")
-                        friendlyName := StrGet(namePtr, "UTF-16")
+                        if (namePtr)
+                            friendlyName := StrGet(namePtr, "UTF-16")
                     }
                     DllCall("Ole32\PropVariantClear", "ptr", propVariant)
 
-                    if (InStr(friendlyName, deviceNameSubstr)) {
-                        targetId := id
-                        targetName := friendlyName
-                    }
-                    if (id = defaultId) {
-                        defaultFriendlyName := friendlyName
+                    if (id = defaultId)
+                        defaultName := friendlyName
+
+                    if (nameSubstr != "" && !exactMatched) {
+                        if (StrCompare(friendlyName, nameSubstr, false) = 0) {
+                            targetId := id
+                            targetName := friendlyName
+                            exactMatched := true
+                        } else if (targetId = "" && InStr(friendlyName, nameSubstr)) {
+                            targetId := id
+                            targetName := friendlyName
+                        }
                     }
                 } finally {
+                    DllCall("Ole32\PropVariantClear", "ptr", propVariant)
                     if (idPtr)
                         DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
                     if (propertyStore)
@@ -764,6 +856,35 @@ class AudioEndpoint {
                         ObjRelease(device)
                 }
             }
+        } finally {
+            if (collection)
+                ObjRelease(collection)
+        }
+
+        return Map("id", targetId, "name", targetName, "defaultName", defaultName)
+    }
+
+    static SetDefaultEndpointAllRoles(policyConfig, endpointId) {
+        ComCall(13, policyConfig, "str", endpointId, "uint", 0)
+        ComCall(13, policyConfig, "str", endpointId, "uint", 1)
+        ComCall(13, policyConfig, "str", endpointId, "uint", 2)
+    }
+
+    static SwitchOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "") {
+        if (deviceNameSubstr = "") {
+            NotificationManager.ShowTransient("Audio device name is empty")
+            return
+        }
+
+        deviceEnumerator := 0
+        policyConfig := 0
+        try {
+            deviceEnumerator := ComObject(this.CLSID_MMDeviceEnumerator, this.IID_IMMDeviceEnumerator)
+            defaultId := this.GetDefaultEndpointId(deviceEnumerator, 0)
+            renderMatch := this.FindEndpoint(deviceEnumerator, 0, deviceNameSubstr, defaultId)
+            targetId := renderMatch["id"]
+            targetName := renderMatch["name"]
+            defaultFriendlyName := renderMatch["defaultName"]
 
             if (targetId = "") {
                 NotificationManager.ShowTransient("Audio device not found: " . deviceNameSubstr)
@@ -771,17 +892,13 @@ class AudioEndpoint {
             }
 
             if (this.lastDevice != "" && defaultFriendlyName != "") {
-                try {
-                    this.volumeHistory[this.lastDevice] := SoundGetVolume("", defaultFriendlyName)
-                }
+                try this.volumeHistory[this.lastDevice] := SoundGetVolume("", defaultFriendlyName)
             }
 
-            IPolicyConfig := ComObject("{870AF99C-171D-4F9E-AF0D-E63DF40C2BC9}", "{F8679F50-850A-41CF-9C72-430F290290C8}")
+            policyConfig := ComObject(this.CLSID_PolicyConfigClient, this.IID_IPolicyConfig)
             if (targetId != defaultId) {
                 try {
-                    ComCall(13, IPolicyConfig, "Str", targetId, "UInt", 0)
-                    ComCall(13, IPolicyConfig, "Str", targetId, "UInt", 1)
-                    ComCall(13, IPolicyConfig, "Str", targetId, "UInt", 2)
+                    this.SetDefaultEndpointAllRoles(policyConfig, targetId)
                 } catch as e {
                     NotificationManager.ShowTransient("Could not switch default audio device")
                     ErrorHandler.HandleLaunchError("Audio device switch failed", e)
@@ -790,117 +907,41 @@ class AudioEndpoint {
             }
 
             dispName := (friendlyNameOverride != "") ? friendlyNameOverride : targetName
-            NotificationManager.ShowTransient("Active: " . dispName)
+            statusMsg := "Active: " . dispName
 
-            if (targetVolume != "") {
-                SoundSetVolume(targetVolume, , targetName)
-            } else if (this.volumeHistory.Has(friendlyNameOverride)) {
-                SoundSetVolume(this.volumeHistory[friendlyNameOverride], , targetName)
+            try {
+                if (targetVolume != "") {
+                    SoundSetVolume(targetVolume, , targetName)
+                } else if (this.volumeHistory.Has(dispName)) {
+                    SoundSetVolume(this.volumeHistory[dispName], , targetName)
+                }
+            } catch as e {
+                statusMsg .= " (vol error)"
+                try Logger.Log(Logger.FormatError("Audio volume set failed for " . targetName, e))
             }
-            this.lastDevice := friendlyNameOverride
+            this.lastDevice := dispName
 
             if (micNameSubstr != "") {
-                micsCollection := 0
-                ComCall(3, deviceEnumerator, "int", 1, "uint", 1, "ptr*", &micsCollection := 0)
-                try {
-                    micCount := 0
-                    ComCall(3, micsCollection, "uint*", &micCount)
-
-                    micId := ""
-                    loop micCount {
-                        device := 0
-                        propertyStore := 0
-                        idPtr := 0
-                        try {
-                            ComCall(4, micsCollection, "uint", A_Index - 1, "ptr*", &device := 0)
-                            if (!device)
-                                continue
-
-                            ComCall(5, device, "ptr*", &idPtr)
-                            id := (idPtr) ? StrGet(idPtr, "UTF-16") : ""
-                            if (idPtr) {
-                                DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
-                                idPtr := 0
-                            }
-
-                            ComCall(4, device, "uint", 0, "ptr*", &propertyStore := 0)
-                            if (!propertyStore)
-                                continue
-
-                            keyGUID := Buffer(16)
-                            DllCall("Ole32\CLSIDFromString", "str", "{A45C254E-DF1C-4EFD-8020-67D146A850E0}", "ptr", keyGUID)
-                            propKey := Buffer(20)
-                            DllCall("RtlMoveMemory", "ptr", propKey, "ptr", keyGUID, "ptr", 16)
-                            NumPut("uint", 14, propKey, 16)
-
-                            propVariant := Buffer(24, 0)
-                            ComCall(5, propertyStore, "ptr", propKey, "ptr", propVariant)
-
-                            friendlyName := ""
-                            if (NumGet(propVariant, 0, "ushort") = 31) {
-                                namePtr := NumGet(propVariant, 8, "ptr")
-                                friendlyName := StrGet(namePtr, "UTF-16")
-                            }
-                            DllCall("Ole32\PropVariantClear", "ptr", propVariant)
-
-                            if (InStr(friendlyName, micNameSubstr)) {
-                                micId := id
-                            }
-                        } finally {
-                            if (idPtr)
-                                DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
-                            if (propertyStore)
-                                ObjRelease(propertyStore)
-                            if (device)
-                                ObjRelease(device)
-                        }
-
-                        if (micId != "")
-                            break
+                defaultMicId := this.GetDefaultEndpointId(deviceEnumerator, 1)
+                micMatch := this.FindEndpoint(deviceEnumerator, 1, micNameSubstr, defaultMicId)
+                micId := micMatch["id"]
+                if (micId = "") {
+                    statusMsg .= " | mic not found: " . micNameSubstr
+                } else if (micId != defaultMicId) {
+                    try {
+                        this.SetDefaultEndpointAllRoles(policyConfig, micId)
+                    } catch as e {
+                        statusMsg .= " (mic switch failed)"
+                        ErrorHandler.HandleLaunchError("Microphone switch failed", e)
                     }
-
-                    if (micId != "") {
-                        defaultMicId := ""
-                        defaultMicDevice := 0
-                        defaultMicIdPtr := 0
-                        try {
-                            ComCall(4, deviceEnumerator, "int", 1, "int", 0, "ptr*", &defaultMicDevice := 0)
-                            if (defaultMicDevice) {
-                                ComCall(5, defaultMicDevice, "ptr*", &defaultMicIdPtr)
-                                if (defaultMicIdPtr) {
-                                    defaultMicId := StrGet(defaultMicIdPtr, "UTF-16")
-                                    DllCall("Ole32\CoTaskMemFree", "ptr", defaultMicIdPtr)
-                                    defaultMicIdPtr := 0
-                                }
-                            }
-                        } finally {
-                            if (defaultMicIdPtr)
-                                DllCall("Ole32\CoTaskMemFree", "ptr", defaultMicIdPtr)
-                            if (defaultMicDevice)
-                                ObjRelease(defaultMicDevice)
-                        }
-
-                        if (micId != defaultMicId) {
-                            try {
-                                ComCall(13, IPolicyConfig, "Str", micId, "UInt", 0)
-                                ComCall(13, IPolicyConfig, "Str", micId, "UInt", 1)
-                                ComCall(13, IPolicyConfig, "Str", micId, "UInt", 2)
-                            } catch as e {
-                                NotificationManager.ShowTransient("Could not switch default microphone")
-                                ErrorHandler.HandleLaunchError("Microphone switch failed", e)
-                            }
-                        }
-                    }
-                } finally {
-                    if (micsCollection)
-                        ObjRelease(micsCollection)
                 }
             }
+
+            NotificationManager.ShowTransient(statusMsg)
         } catch as e {
             ErrorHandler.HandleLaunchError("Audio Switch Error", e)
         } finally {
-            if (devicesCollection)
-                ObjRelease(devicesCollection)
+            policyConfig := 0
             deviceEnumerator := 0
         }
     }
@@ -1332,20 +1373,29 @@ class AppActions {
 }
 
 class AudioActions {
+    static SwitchToProfile(key, fallbackLabel) {
+        if (Config.AUDIO_PROFILES.Has(key)) {
+            p := Config.AUDIO_PROFILES[key]
+            AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"])
+            return
+        }
+        NotificationManager.ShowTransient("Audio profile not configured: " . fallbackLabel)
+    }
+
     static SwitchToSony() {
-        AudioEndpoint.SwitchOutput(Config.AUDIO_DEVICE_1, 25, "Sony MDRX-50", Config.AUDIO_MIC_1)
+        this.SwitchToProfile("sony", "Sony MDRX-50")
     }
 
     static SwitchToBlackShark() {
-        AudioEndpoint.SwitchOutput(Config.AUDIO_DEVICE_1, , "Black Shark V2", Config.AUDIO_MIC_2)
+        this.SwitchToProfile("blackShark", "Black Shark V2")
     }
 
     static SwitchToResound() {
-        AudioEndpoint.SwitchOutput(Config.AUDIO_DEVICE_2, , "Resound", Config.AUDIO_MIC_1)
+        this.SwitchToProfile("resound", "Resound")
     }
 
     static SwitchToHeat() {
-        AudioEndpoint.SwitchOutput(Config.AUDIO_DEVICE_3, , "Heat", Config.AUDIO_MIC_1)
+        this.SwitchToProfile("heat", "Heat")
     }
 }
 

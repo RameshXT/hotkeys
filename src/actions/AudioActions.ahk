@@ -1,19 +1,28 @@
 #Requires AutoHotkey v2.0.26
 
 class AudioActions {
+    static SwitchToProfile(key, fallbackLabel) {
+        if (Config.AUDIO_PROFILES.Has(key)) {
+            p := Config.AUDIO_PROFILES[key]
+            AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"])
+            return
+        }
+        NotificationManager.ShowTransient("Audio profile not configured: " . fallbackLabel)
+    }
+
     static SwitchToSony() {
-        AudioEndpoint.SwitchOutput(Config.AUDIO_DEVICE_1, 25, "Sony MDRX-50", Config.AUDIO_MIC_1)
+        this.SwitchToProfile("sony", "Sony MDRX-50")
     }
 
     static SwitchToBlackShark() {
-        AudioEndpoint.SwitchOutput(Config.AUDIO_DEVICE_1, , "Black Shark V2", Config.AUDIO_MIC_2)
+        this.SwitchToProfile("blackShark", "Black Shark V2")
     }
 
     static SwitchToResound() {
-        AudioEndpoint.SwitchOutput(Config.AUDIO_DEVICE_2, , "Resound", Config.AUDIO_MIC_1)
+        this.SwitchToProfile("resound", "Resound")
     }
 
     static SwitchToHeat() {
-        AudioEndpoint.SwitchOutput(Config.AUDIO_DEVICE_3, , "Heat", Config.AUDIO_MIC_1)
+        this.SwitchToProfile("heat", "Heat")
     }
 }

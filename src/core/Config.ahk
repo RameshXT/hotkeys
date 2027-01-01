@@ -10,15 +10,18 @@ class Config {
     static LOGS_DIR := A_ScriptDir . "\logs"
 
     static AUDIO_DEVICE_1 := "Surround"
-    static AUDIO_DEVICE_2 := "Resound"
+    static AUDIO_DEVICE_2 := "Headphones (Resound)"
     static AUDIO_DEVICE_3 := "Speakers (Realtek"
     static AUDIO_MIC_1 := "Microphone (Realtek(R) Audio)"
     static AUDIO_MIC_2 := "Razer"
     static AUDIO_MIC_3 := "Array"
+    static AUDIO_PROFILES := Map()
 
     static Init() {
         jsonCfg := this.LoadJsonConfig()
         general := (jsonCfg is Map && jsonCfg.Has("general") && jsonCfg["general"] is Map) ? jsonCfg["general"] : Map()
+        audio := (jsonCfg is Map && jsonCfg.Has("audio") && jsonCfg["audio"] is Map) ? jsonCfg["audio"] : Map()
+        devices := (audio.Has("devices") && audio["devices"] is Map) ? audio["devices"] : Map()
 
         this.DOUBLE_PRESS_DELAY := this.GetEnvInt("AHK_DOUBLE_PRESS_DELAY", this.GetMapInt(general, "doublePressDelayMs", 400))
         this.LONG_PRESS_THRESHOLD := this.GetEnvInt("AHK_LONG_PRESS_THRESHOLD", this.GetMapInt(general, "longPressThresholdMs", 600))
@@ -29,12 +32,44 @@ class Config {
         this.WATCHDOG_ENABLED := this.GetEnvInt("AHK_WATCHDOG_ENABLED", defaultWatchdog) ? true : false
         this.LOGS_DIR := this.GetEnvString("AHK_LOGS_DIR", A_ScriptDir . "\logs")
 
-        this.AUDIO_DEVICE_1 := this.GetEnvString("AHK_AUDIO_DEVICE_1", "Surround")
-        this.AUDIO_DEVICE_2 := this.GetEnvString("AHK_AUDIO_DEVICE_2", "Resound")
-        this.AUDIO_DEVICE_3 := this.GetEnvString("AHK_AUDIO_DEVICE_3", "Speakers (Realtek")
-        this.AUDIO_MIC_1 := this.GetEnvString("AHK_AUDIO_MIC_1", "Microphone (Realtek(R) Audio)")
-        this.AUDIO_MIC_2 := this.GetEnvString("AHK_AUDIO_MIC_2", "Razer")
+        sonyCfg := this.GetSubMap(devices, "sony")
+        bsCfg := this.GetSubMap(devices, "blackShark")
+        resoundCfg := this.GetSubMap(devices, "resound")
+        heatCfg := this.GetSubMap(devices, "heat")
+
+        this.AUDIO_DEVICE_1 := this.GetEnvString("AHK_AUDIO_DEVICE_1", this.GetMapString(sonyCfg, "playback", "Surround"))
+        this.AUDIO_DEVICE_2 := this.GetEnvString("AHK_AUDIO_DEVICE_2", this.GetMapString(resoundCfg, "playback", "Headphones (Resound)"))
+        this.AUDIO_DEVICE_3 := this.GetEnvString("AHK_AUDIO_DEVICE_3", this.GetMapString(heatCfg, "playback", "Speakers (Realtek"))
+        this.AUDIO_MIC_1 := this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(sonyCfg, "mic", "Microphone (Realtek(R) Audio)"))
+        this.AUDIO_MIC_2 := this.GetEnvString("AHK_AUDIO_MIC_2", this.GetMapString(bsCfg, "mic", "Razer"))
         this.AUDIO_MIC_3 := this.GetEnvString("AHK_AUDIO_MIC_3", "Array")
+
+        this.AUDIO_PROFILES := Map(
+            "sony", Map(
+                "playback", this.AUDIO_DEVICE_1,
+                "mic", this.AUDIO_MIC_1,
+                "volume", this.GetMapVolume(sonyCfg, "volume", 30),
+                "label", this.GetMapString(sonyCfg, "label", "Sony MDRX-50")
+            ),
+            "blackShark", Map(
+                "playback", this.GetEnvString("AHK_AUDIO_DEVICE_1", this.GetMapString(bsCfg, "playback", "Surround")),
+                "mic", this.AUDIO_MIC_2,
+                "volume", this.GetMapVolume(bsCfg, "volume", ""),
+                "label", this.GetMapString(bsCfg, "label", "Black Shark V2")
+            ),
+            "resound", Map(
+                "playback", this.AUDIO_DEVICE_2,
+                "mic", this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(resoundCfg, "mic", "Microphone (Realtek(R) Audio)")),
+                "volume", this.GetMapVolume(resoundCfg, "volume", 100),
+                "label", this.GetMapString(resoundCfg, "label", "Resound")
+            ),
+            "heat", Map(
+                "playback", this.AUDIO_DEVICE_3,
+                "mic", this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(heatCfg, "mic", "Microphone (Realtek(R) Audio)")),
+                "volume", this.GetMapVolume(heatCfg, "volume", 100),
+                "label", this.GetMapString(heatCfg, "label", "Heat")
+            )
+        )
     }
 
     static LoadJsonConfig() {
@@ -193,6 +228,29 @@ class Config {
             pos += 1
         }
         throw ValueError("Unterminated JSON string")
+    }
+
+    static GetSubMap(m, key) {
+        if (m is Map && m.Has(key) && m[key] is Map)
+            return m[key]
+        return Map()
+    }
+
+    static GetMapString(m, key, defaultValue) {
+        if (m is Map && m.Has(key) && m[key] != "")
+            return String(m[key])
+        return defaultValue
+    }
+
+    static GetMapVolume(m, key, defaultValue) {
+        if (m is Map && m.Has(key)) {
+            val := m[key]
+            if (val = "")
+                return ""
+            if (IsNumber(val) && val >= 0 && val <= 100)
+                return val
+        }
+        return defaultValue
     }
 
     static GetMapInt(m, key, defaultValue) {
