@@ -54,12 +54,14 @@ class AudioWatcher {
         try {
             if (!this.deviceEnumerator)
                 this.deviceEnumerator := ComObject(AudioEndpoint.CLSID_MMDeviceEnumerator, AudioEndpoint.IID_IMMDeviceEnumerator)
-            this.hpId := AudioEndpoint.FindEndpointIdByName(
+            match := AudioEndpoint.FindEndpoint(
                 this.deviceEnumerator,
                 0,
                 Config.AUDIO_AUTOSWITCH["headphoneEndpoint"],
+                "",
                 AudioEndpoint.DEVICE_STATE_PRESENT_MASK
             )
+            this.hpId := match["id"]
         } catch {
             this.hpId := ""
         }

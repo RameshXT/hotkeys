@@ -7,8 +7,7 @@ class AudioActions {
             playbackFallback := p.Has("playbackFallback") ? p["playbackFallback"] : ""
             micFallback := p.Has("micFallback") ? p["micFallback"] : ""
             initialVolume := p.Has("initialVolume") ? p["initialVolume"] : ""
-            AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"], playbackFallback, micFallback, initialVolume)
-            return true
+            return AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"], playbackFallback, micFallback, initialVolume)
         }
         NotificationManager.ShowTransient("Audio profile not configured: " . fallbackLabel)
         return false

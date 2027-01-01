@@ -14,7 +14,6 @@ class Config {
     static AUDIO_DEVICE_3 := "Speakers (Realtek"
     static AUDIO_MIC_1 := "Microphone Array (Realtek(R) Audio)"
     static AUDIO_MIC_2 := "Microphone (Realtek(R) Audio)"
-    static AUDIO_MIC_3 := "Array"
     static AUDIO_PROFILES := Map()
     static AUDIO_AUTOSWITCH := Map()
 
@@ -43,7 +42,6 @@ class Config {
         this.AUDIO_DEVICE_3 := this.GetEnvString("AHK_AUDIO_DEVICE_3", this.GetMapString(heatCfg, "playback", "Speakers (Realtek"))
         this.AUDIO_MIC_1 := this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(sonyCfg, "mic", "Microphone Array (Realtek(R) Audio)"))
         this.AUDIO_MIC_2 := this.GetEnvString("AHK_AUDIO_MIC_2", this.GetMapString(bsCfg, "mic", "Microphone (Realtek(R) Audio)"))
-        this.AUDIO_MIC_3 := this.GetEnvString("AHK_AUDIO_MIC_3", "Array")
 
         this.AUDIO_PROFILES := Map(
             "sony", Map(

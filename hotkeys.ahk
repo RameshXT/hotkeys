@@ -21,7 +21,6 @@ class Config {
     static AUDIO_DEVICE_3 := "Speakers (Realtek"
     static AUDIO_MIC_1 := "Microphone Array (Realtek(R) Audio)"
     static AUDIO_MIC_2 := "Microphone (Realtek(R) Audio)"
-    static AUDIO_MIC_3 := "Array"
     static AUDIO_PROFILES := Map()
     static AUDIO_AUTOSWITCH := Map()
 
@@ -50,7 +49,6 @@ class Config {
         this.AUDIO_DEVICE_3 := this.GetEnvString("AHK_AUDIO_DEVICE_3", this.GetMapString(heatCfg, "playback", "Speakers (Realtek"))
         this.AUDIO_MIC_1 := this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(sonyCfg, "mic", "Microphone Array (Realtek(R) Audio)"))
         this.AUDIO_MIC_2 := this.GetEnvString("AHK_AUDIO_MIC_2", this.GetMapString(bsCfg, "mic", "Microphone (Realtek(R) Audio)"))
-        this.AUDIO_MIC_3 := this.GetEnvString("AHK_AUDIO_MIC_3", "Array")
 
         this.AUDIO_PROFILES := Map(
             "sony", Map(
@@ -746,11 +744,11 @@ class AudioEndpoint {
     static PKEY_FriendlyName_FMTID := "{A45C254E-DF1C-4EFD-8020-67D146A850E0}"
     static PKEY_FriendlyName_PID := 14
     static DEVICE_STATE_ACTIVE := 1
-    static DEVICE_STATE_UNPLUGGED := 8
     static DEVICE_STATE_PRESENT_MASK := 9 ; ACTIVE (1) | UNPLUGGED (8) — excludes stale NOTPRESENT/DISABLED entries
 
     static volumeHistory := Map()
     static lastDevice := ""
+    static lastDeviceId := ""
 
     static Init() {
         deviceEnumerator := 0
@@ -765,12 +763,21 @@ class AudioEndpoint {
             if (defaultName = "")
                 return
 
+            ; Skip auto-binding lastDevice when the active endpoint is shared across profiles or used as a fallback.
+            playbackCounts := Map()
+            for _, profile in Config.AUDIO_PROFILES {
+                pb := StrLower(profile["playback"])
+                playbackCounts[pb] := playbackCounts.Has(pb) ? (playbackCounts[pb] + 1) : 1
+                fb := profile.Has("playbackFallback") ? profile["playbackFallback"] : ""
+                if (fb != "" && InStr(defaultName, fb))
+                    return
+            }
+
             for _, profile in Config.AUDIO_PROFILES {
                 if (InStr(defaultName, profile["playback"])) {
-                    ; Surround and its fallback are shared across profiles, so leave lastDevice empty until switched.
-                    fb := profile.Has("playbackFallback") ? profile["playbackFallback"] : ""
-                    if (profile["playback"] != Config.AUDIO_DEVICE_1 && (fb = "" || !InStr(defaultName, fb))) {
+                    if (playbackCounts[StrLower(profile["playback"])] = 1) {
                         this.lastDevice := profile["label"]
+                        this.lastDeviceId := defaultId
                         try this.volumeHistory[this.lastDevice] := SoundGetVolume("", defaultName)
                     }
                     break
@@ -821,93 +828,13 @@ class AudioEndpoint {
         return true
     }
 
-    static NeedsRoleSwitch(deviceEnumerator, dataFlow, targetId) {
-        for role in [0, 1, 2] {
-            if (this.GetDefaultEndpointId(deviceEnumerator, dataFlow, role) != targetId)
-                return true
-        }
-        return false
-    }
-
     static FindEndpoint(deviceEnumerator, dataFlow, nameSubstr, defaultId := "", stateMask := 1) {
         collection := 0
-        targetId := ""
-        targetName := ""
-        defaultName := ""
-        exactMatched := false
-        propKey := this.BuildFriendlyNamePropKey()
-
-        try {
-            ComCall(3, deviceEnumerator, "int", dataFlow, "uint", stateMask, "ptr*", &collection := 0)
-            count := 0
-            ComCall(3, collection, "uint*", &count)
-
-            loop count {
-                device := 0
-                propertyStore := 0
-                idPtr := 0
-                propVariant := Buffer(24, 0)
-                try {
-                    ComCall(4, collection, "uint", A_Index - 1, "ptr*", &device := 0)
-                    if (!device)
-                        continue
-
-                    ComCall(5, device, "ptr*", &idPtr)
-                    id := (idPtr) ? StrGet(idPtr, "UTF-16") : ""
-                    if (idPtr) {
-                        DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
-                        idPtr := 0
-                    }
-
-                    ComCall(4, device, "uint", 0, "ptr*", &propertyStore := 0)
-                    if (!propertyStore)
-                        continue
-
-                    ComCall(5, propertyStore, "ptr", propKey, "ptr", propVariant)
-                    friendlyName := ""
-                    if (NumGet(propVariant, 0, "ushort") = 31) {
-                        namePtr := NumGet(propVariant, 8, "ptr")
-                        if (namePtr)
-                            friendlyName := StrGet(namePtr, "UTF-16")
-                    }
-                    DllCall("Ole32\PropVariantClear", "ptr", propVariant)
-
-                    if (id = defaultId)
-                        defaultName := friendlyName
-
-                    if (nameSubstr != "" && !exactMatched) {
-                        if (StrCompare(friendlyName, nameSubstr, false) = 0) {
-                            targetId := id
-                            targetName := friendlyName
-                            exactMatched := true
-                        } else if (targetId = "" && InStr(friendlyName, nameSubstr)) {
-                            targetId := id
-                            targetName := friendlyName
-                        }
-                    }
-                } finally {
-                    DllCall("Ole32\PropVariantClear", "ptr", propVariant)
-                    if (idPtr)
-                        DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
-                    if (propertyStore)
-                        ObjRelease(propertyStore)
-                    if (device)
-                        ObjRelease(device)
-                }
-            }
-        } finally {
-            if (collection)
-                ObjRelease(collection)
-        }
-
-        return Map("id", targetId, "name", targetName, "defaultName", defaultName)
-    }
-
-    static FindEndpointIdByName(deviceEnumerator, dataFlow, nameSubstr, stateMask := 9) {
-        collection := 0
         bestId := ""
+        bestName := ""
         bestExact := false
         bestActive := false
+        defaultName := ""
         propKey := this.BuildFriendlyNamePropKey()
 
         try {
@@ -947,22 +874,30 @@ class AudioEndpoint {
                         if (namePtr)
                             friendlyName := StrGet(namePtr, "UTF-16")
                     }
-                    DllCall("Ole32\PropVariantClear", "ptr", propVariant)
 
-                    isExact := (StrCompare(friendlyName, nameSubstr, false) = 0)
-                    if (!isExact && !InStr(friendlyName, nameSubstr))
-                        continue
+                    if (defaultId != "" && id = defaultId)
+                        defaultName := friendlyName
 
-                    ; Prefer exact name match, then ACTIVE over UNPLUGGED.
-                    if (bestId = ""
-                        || (isExact && !bestExact)
-                        || (isExact = bestExact && isActive && !bestActive)) {
-                        bestId := id
-                        bestExact := isExact
-                        bestActive := isActive
-                        if (bestExact && bestActive)
-                            break
+                    if (nameSubstr != "") {
+                        isExact := (StrCompare(friendlyName, nameSubstr, false) = 0)
+                        if (isExact || InStr(friendlyName, nameSubstr)) {
+                            ; Prefer exact name match, then ACTIVE over UNPLUGGED.
+                            if (bestId = ""
+                                || (isExact && !bestExact)
+                                || (isExact = bestExact && isActive && !bestActive)) {
+                                bestId := id
+                                bestName := friendlyName
+                                bestExact := isExact
+                                bestActive := isActive
+                            }
+                        }
                     }
+
+                    if ((nameSubstr = "" || (bestExact && bestActive)) && (defaultId = "" || defaultName != ""))
+                        break
+                } catch {
+                    ; Skip broken/corrupt endpoints instead of aborting the scan.
+                    continue
                 } finally {
                     DllCall("Ole32\PropVariantClear", "ptr", propVariant)
                     if (idPtr)
@@ -977,7 +912,8 @@ class AudioEndpoint {
             if (collection)
                 ObjRelease(collection)
         }
-        return bestId
+
+        return Map("id", bestId, "name", bestName, "defaultName", defaultName)
     }
 
     static GetEndpointState(deviceEnumerator, endpointId) {
@@ -998,50 +934,43 @@ class AudioEndpoint {
         return state
     }
 
-    static SetDefaultEndpointAllRoles(policyConfig, endpointId) {
-        ComCall(13, policyConfig, "str", endpointId, "uint", 0)
-        ComCall(13, policyConfig, "str", endpointId, "uint", 1)
-        ComCall(13, policyConfig, "str", endpointId, "uint", 2)
+    static SyncDefaultEndpointRoles(deviceEnumerator, policyConfig, dataFlow, targetId) {
+        for role in [0, 1, 2] {
+            if (this.GetDefaultEndpointId(deviceEnumerator, dataFlow, role) != targetId)
+                ComCall(13, policyConfig, "str", targetId, "uint", role)
+        }
     }
 
-    static TrySwitchEndpoint(deviceEnumerator, policyConfig, dataFlow, nameSubstr, defaultId, checkHealth := false) {
-        if (checkHealth && !this.IsDeviceHealthy(nameSubstr)) {
-            return Map("ok", false, "reason", "service not running", "id", "", "name", "", "defaultName", "")
-        }
+    static TrySwitchEndpoint(deviceEnumerator, policyConfig, dataFlow, nameSubstr, checkHealth := false) {
+        if (checkHealth && !this.IsDeviceHealthy(nameSubstr))
+            return Map("ok", false, "reason", "service not running", "id", "", "name", "")
 
-        match := this.FindEndpoint(deviceEnumerator, dataFlow, nameSubstr, defaultId)
+        match := this.FindEndpoint(deviceEnumerator, dataFlow, nameSubstr)
         targetId := match["id"]
         targetName := match["name"]
-        defaultName := match["defaultName"]
 
-        if (targetId = "") {
-            return Map("ok", false, "reason", "not found", "id", "", "name", "", "defaultName", defaultName)
+        if (targetId = "")
+            return Map("ok", false, "reason", "not found", "id", "", "name", "")
+
+        try {
+            this.SyncDefaultEndpointRoles(deviceEnumerator, policyConfig, dataFlow, targetId)
+        } catch as e {
+            try Logger.Log(Logger.FormatError("Endpoint switch failed for " . targetName, e))
+            return Map("ok", false, "reason", "switch failed", "id", targetId, "name", targetName, "error", e)
         }
 
-        if (this.NeedsRoleSwitch(deviceEnumerator, dataFlow, targetId)) {
-            try {
-                this.SetDefaultEndpointAllRoles(policyConfig, targetId)
-            } catch as e {
-                try Logger.Log(Logger.FormatError("Endpoint switch failed for " . targetName, e))
-                return Map("ok", false, "reason", "switch failed", "id", targetId, "name", targetName, "defaultName", defaultName, "error", e)
-            }
-        }
-
-        return Map("ok", true, "id", targetId, "name", targetName, "defaultName", defaultName, "usedFallback", false, "fallbackReason", "")
+        return Map("ok", true, "id", targetId, "name", targetName, "usedFallback", false)
     }
 
-    static SwitchWithFallback(deviceEnumerator, policyConfig, dataFlow, primary, fallback, defaultId, checkHealth := false) {
-        res := this.TrySwitchEndpoint(deviceEnumerator, policyConfig, dataFlow, primary, defaultId, checkHealth)
+    static SwitchWithFallback(deviceEnumerator, policyConfig, dataFlow, primary, fallback, checkHealth := false) {
+        res := this.TrySwitchEndpoint(deviceEnumerator, policyConfig, dataFlow, primary, checkHealth)
         if (res["ok"] || fallback = "" || fallback = primary)
             return res
 
-        fbRes := this.TrySwitchEndpoint(deviceEnumerator, policyConfig, dataFlow, fallback, defaultId, false)
-        if (fbRes["defaultName"] = "" && res["defaultName"] != "")
-            fbRes["defaultName"] := res["defaultName"]
-
+        fbRes := this.TrySwitchEndpoint(deviceEnumerator, policyConfig, dataFlow, fallback, false)
         if (fbRes["ok"]) {
             fbRes["usedFallback"] := true
-            fbRes["fallbackReason"] := res["reason"]
+            try Logger.Log(Logger.FormatError("Audio fallback used: " . primary . " (" . res["reason"] . ") -> " . fbRes["name"], ""))
             return fbRes
         }
 
@@ -1052,7 +981,7 @@ class AudioEndpoint {
     static SwitchOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "", initialVolume := "") {
         if (deviceNameSubstr = "") {
             NotificationManager.ShowTransient("Audio device name is empty")
-            return
+            return false
         }
 
         deviceEnumerator := 0
@@ -1061,24 +990,23 @@ class AudioEndpoint {
             deviceEnumerator := ComObject(this.CLSID_MMDeviceEnumerator, this.IID_IMMDeviceEnumerator)
             defaultId := this.GetDefaultEndpointId(deviceEnumerator, 0, 0)
 
-            ; Read current default name before switching so history stays accurate even on health-check fallback.
-            prevDefaultName := ""
-            if (this.lastDevice != "" && defaultId != "") {
+            ; Only save volume history when the active default endpoint still belongs to lastDevice
+            ; (prevents overwriting headset history with speaker volume after an unplug).
+            if (this.lastDevice != "" && this.lastDeviceId != "" && defaultId = this.lastDeviceId) {
                 prevMatch := this.FindEndpoint(deviceEnumerator, 0, "", defaultId)
                 prevDefaultName := prevMatch["defaultName"]
-                if (prevDefaultName != "") {
+                if (prevDefaultName != "")
                     try this.volumeHistory[this.lastDevice] := SoundGetVolume("", prevDefaultName)
-                }
             }
 
             policyConfig := ComObject(this.CLSID_PolicyConfigClient, this.IID_IPolicyConfig)
-            renderRes := this.SwitchWithFallback(deviceEnumerator, policyConfig, 0, deviceNameSubstr, fallbackDeviceSubstr, defaultId, true)
+            renderRes := this.SwitchWithFallback(deviceEnumerator, policyConfig, 0, deviceNameSubstr, fallbackDeviceSubstr, true)
 
             if (!renderRes["ok"]) {
                 NotificationManager.ShowTransient("Audio device unavailable: " . deviceNameSubstr . " (" . renderRes["reason"] . ")")
                 if (renderRes.Has("error"))
                     ErrorHandler.HandleLaunchError("Audio device switch failed", renderRes["error"])
-                return
+                return false
             }
 
             targetName := renderRes["name"]
@@ -1101,10 +1029,10 @@ class AudioEndpoint {
                 try Logger.Log(Logger.FormatError("Audio volume set failed for " . targetName, e))
             }
             this.lastDevice := dispName
+            this.lastDeviceId := renderRes["id"]
 
             if (micNameSubstr != "") {
-                defaultMicId := this.GetDefaultEndpointId(deviceEnumerator, 1, 0)
-                micRes := this.SwitchWithFallback(deviceEnumerator, policyConfig, 1, micNameSubstr, fallbackMicSubstr, defaultMicId, false)
+                micRes := this.SwitchWithFallback(deviceEnumerator, policyConfig, 1, micNameSubstr, fallbackMicSubstr, false)
                 if (!micRes["ok"]) {
                     statusMsg .= " | mic error: " . micNameSubstr . " (" . micRes["reason"] . ")"
                     if (micRes.Has("error"))
@@ -1115,17 +1043,15 @@ class AudioEndpoint {
             }
 
             NotificationManager.ShowTransient(statusMsg)
+            return true
         } catch as e {
             ErrorHandler.HandleLaunchError("Audio Switch Error", e)
+            return false
         } finally {
             policyConfig := 0
             deviceEnumerator := 0
         }
     }
-}
-
-SetAudioOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "", initialVolume := "") {
-    AudioEndpoint.SwitchOutput(deviceNameSubstr, targetVolume, friendlyNameOverride, micNameSubstr, fallbackDeviceSubstr, fallbackMicSubstr, initialVolume)
 }
 
 
@@ -1506,12 +1432,14 @@ class AudioWatcher {
         try {
             if (!this.deviceEnumerator)
                 this.deviceEnumerator := ComObject(AudioEndpoint.CLSID_MMDeviceEnumerator, AudioEndpoint.IID_IMMDeviceEnumerator)
-            this.hpId := AudioEndpoint.FindEndpointIdByName(
+            match := AudioEndpoint.FindEndpoint(
                 this.deviceEnumerator,
                 0,
                 Config.AUDIO_AUTOSWITCH["headphoneEndpoint"],
+                "",
                 AudioEndpoint.DEVICE_STATE_PRESENT_MASK
             )
+            this.hpId := match["id"]
         } catch {
             this.hpId := ""
         }
@@ -1698,8 +1626,7 @@ class AudioActions {
             playbackFallback := p.Has("playbackFallback") ? p["playbackFallback"] : ""
             micFallback := p.Has("micFallback") ? p["micFallback"] : ""
             initialVolume := p.Has("initialVolume") ? p["initialVolume"] : ""
-            AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"], playbackFallback, micFallback, initialVolume)
-            return true
+            return AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"], playbackFallback, micFallback, initialVolume)
         }
         NotificationManager.ShowTransient("Audio profile not configured: " . fallbackLabel)
         return false

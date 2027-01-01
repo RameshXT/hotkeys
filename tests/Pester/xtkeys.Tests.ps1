@@ -29,6 +29,7 @@ Describe "Repository Structure and Integrity" {
             "$RepoRoot\src\interop\Explorer.ahk",
             "$RepoRoot\src\interop\AudioEndpoint.ahk",
             "$RepoRoot\src\managers\AppResolver.ahk",
+            "$RepoRoot\src\managers\AudioWatcher.ahk",
             "$RepoRoot\src\managers\GestureManager.ahk",
             "$RepoRoot\src\managers\WindowManager.ahk",
             "$RepoRoot\src\actions\AppActions.ahk",
