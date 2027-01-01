@@ -23,6 +23,7 @@ class Config {
     static AUDIO_MIC_2 := "Microphone (Realtek(R) Audio)"
     static AUDIO_MIC_3 := "Array"
     static AUDIO_PROFILES := Map()
+    static AUDIO_AUTOSWITCH := Map()
 
     static Init() {
         jsonCfg := this.LoadJsonConfig()
@@ -66,6 +67,7 @@ class Config {
                 "mic", this.AUDIO_MIC_2,
                 "micFallback", this.GetMapString(bsCfg, "micFallback", ""),
                 "volume", this.GetMapVolume(bsCfg, "volume", ""),
+                "initialVolume", this.GetMapVolume(bsCfg, "initialVolume", 100),
                 "label", this.GetMapString(bsCfg, "label", "Black Shark V2")
             ),
             "resound", Map(
@@ -84,6 +86,18 @@ class Config {
                 "volume", this.GetMapVolume(heatCfg, "volume", 100),
                 "label", this.GetMapString(heatCfg, "label", "Heat")
             )
+        )
+
+        autoCfg := this.GetSubMap(audio, "autoSwitch")
+        defaultAuto := this.GetMapBool(autoCfg, "enabled", true) ? 1 : 0
+        this.AUDIO_AUTOSWITCH := Map(
+            "enabled", this.GetEnvInt("AHK_AUDIO_AUTOSWITCH_ENABLED", defaultAuto) ? true : false,
+            "pollIntervalMs", Max(250, this.GetMapInt(autoCfg, "pollIntervalMs", 1000)),
+            "debounceMs", Max(0, this.GetMapInt(autoCfg, "debounceMs", 700)),
+            "headphoneEndpoint", this.GetMapString(autoCfg, "headphoneEndpoint", "Headphones (Realtek(R) Audio)"),
+            "pluggedInProfile", this.GetMapString(autoCfg, "pluggedInProfile", "sony"),
+            "unpluggedProfile", this.GetMapString(autoCfg, "unpluggedProfile", "heat"),
+            "pluggedInHint", this.GetMapString(autoCfg, "pluggedInHint", "Headset plugged in - Ctrl+Shift+X for BlackShark")
         )
     }
 
@@ -732,6 +746,8 @@ class AudioEndpoint {
     static PKEY_FriendlyName_FMTID := "{A45C254E-DF1C-4EFD-8020-67D146A850E0}"
     static PKEY_FriendlyName_PID := 14
     static DEVICE_STATE_ACTIVE := 1
+    static DEVICE_STATE_UNPLUGGED := 8
+    static DEVICE_STATE_PRESENT_MASK := 9 ; ACTIVE (1) | UNPLUGGED (8) — excludes stale NOTPRESENT/DISABLED entries
 
     static volumeHistory := Map()
     static lastDevice := ""
@@ -813,7 +829,7 @@ class AudioEndpoint {
         return false
     }
 
-    static FindEndpoint(deviceEnumerator, dataFlow, nameSubstr, defaultId := "") {
+    static FindEndpoint(deviceEnumerator, dataFlow, nameSubstr, defaultId := "", stateMask := 1) {
         collection := 0
         targetId := ""
         targetName := ""
@@ -822,7 +838,7 @@ class AudioEndpoint {
         propKey := this.BuildFriendlyNamePropKey()
 
         try {
-            ComCall(3, deviceEnumerator, "int", dataFlow, "uint", this.DEVICE_STATE_ACTIVE, "ptr*", &collection := 0)
+            ComCall(3, deviceEnumerator, "int", dataFlow, "uint", stateMask, "ptr*", &collection := 0)
             count := 0
             ComCall(3, collection, "uint*", &count)
 
@@ -887,6 +903,101 @@ class AudioEndpoint {
         return Map("id", targetId, "name", targetName, "defaultName", defaultName)
     }
 
+    static FindEndpointIdByName(deviceEnumerator, dataFlow, nameSubstr, stateMask := 9) {
+        collection := 0
+        bestId := ""
+        bestExact := false
+        bestActive := false
+        propKey := this.BuildFriendlyNamePropKey()
+
+        try {
+            ComCall(3, deviceEnumerator, "int", dataFlow, "uint", stateMask, "ptr*", &collection := 0)
+            count := 0
+            ComCall(3, collection, "uint*", &count)
+
+            loop count {
+                device := 0
+                propertyStore := 0
+                idPtr := 0
+                propVariant := Buffer(24, 0)
+                try {
+                    ComCall(4, collection, "uint", A_Index - 1, "ptr*", &device := 0)
+                    if (!device)
+                        continue
+
+                    ComCall(5, device, "ptr*", &idPtr)
+                    id := (idPtr) ? StrGet(idPtr, "UTF-16") : ""
+                    if (idPtr) {
+                        DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
+                        idPtr := 0
+                    }
+
+                    state := 0
+                    ComCall(6, device, "uint*", &state)
+                    isActive := (state = this.DEVICE_STATE_ACTIVE)
+
+                    ComCall(4, device, "uint", 0, "ptr*", &propertyStore := 0)
+                    if (!propertyStore)
+                        continue
+
+                    ComCall(5, propertyStore, "ptr", propKey, "ptr", propVariant)
+                    friendlyName := ""
+                    if (NumGet(propVariant, 0, "ushort") = 31) {
+                        namePtr := NumGet(propVariant, 8, "ptr")
+                        if (namePtr)
+                            friendlyName := StrGet(namePtr, "UTF-16")
+                    }
+                    DllCall("Ole32\PropVariantClear", "ptr", propVariant)
+
+                    isExact := (StrCompare(friendlyName, nameSubstr, false) = 0)
+                    if (!isExact && !InStr(friendlyName, nameSubstr))
+                        continue
+
+                    ; Prefer exact name match, then ACTIVE over UNPLUGGED.
+                    if (bestId = ""
+                        || (isExact && !bestExact)
+                        || (isExact = bestExact && isActive && !bestActive)) {
+                        bestId := id
+                        bestExact := isExact
+                        bestActive := isActive
+                        if (bestExact && bestActive)
+                            break
+                    }
+                } finally {
+                    DllCall("Ole32\PropVariantClear", "ptr", propVariant)
+                    if (idPtr)
+                        DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
+                    if (propertyStore)
+                        ObjRelease(propertyStore)
+                    if (device)
+                        ObjRelease(device)
+                }
+            }
+        } finally {
+            if (collection)
+                ObjRelease(collection)
+        }
+        return bestId
+    }
+
+    static GetEndpointState(deviceEnumerator, endpointId) {
+        if (endpointId = "")
+            return 0
+        device := 0
+        state := 0
+        try {
+            ComCall(5, deviceEnumerator, "str", endpointId, "ptr*", &device := 0)
+            if (device)
+                ComCall(6, device, "uint*", &state)
+        } catch {
+            return 0
+        } finally {
+            if (device)
+                ObjRelease(device)
+        }
+        return state
+    }
+
     static SetDefaultEndpointAllRoles(policyConfig, endpointId) {
         ComCall(13, policyConfig, "str", endpointId, "uint", 0)
         ComCall(13, policyConfig, "str", endpointId, "uint", 1)
@@ -938,7 +1049,7 @@ class AudioEndpoint {
         return fbRes
     }
 
-    static SwitchOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "") {
+    static SwitchOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "", initialVolume := "") {
         if (deviceNameSubstr = "") {
             NotificationManager.ShowTransient("Audio device name is empty")
             return
@@ -981,6 +1092,9 @@ class AudioEndpoint {
                     SoundSetVolume(targetVolume, , targetName)
                 } else if (this.volumeHistory.Has(dispName)) {
                     SoundSetVolume(this.volumeHistory[dispName], , targetName)
+                } else if (initialVolume != "") {
+                    SoundSetVolume(initialVolume, , targetName)
+                    this.volumeHistory[dispName] := initialVolume
                 }
             } catch as e {
                 statusMsg .= " (vol error)"
@@ -1010,8 +1124,8 @@ class AudioEndpoint {
     }
 }
 
-SetAudioOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "") {
-    AudioEndpoint.SwitchOutput(deviceNameSubstr, targetVolume, friendlyNameOverride, micNameSubstr, fallbackDeviceSubstr, fallbackMicSubstr)
+SetAudioOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "", initialVolume := "") {
+    AudioEndpoint.SwitchOutput(deviceNameSubstr, targetVolume, friendlyNameOverride, micNameSubstr, fallbackDeviceSubstr, fallbackMicSubstr, initialVolume)
 }
 
 
@@ -1338,6 +1452,148 @@ class WindowManager {
     }
 }
 
+class AudioWatcher {
+    static deviceEnumerator := 0
+    static hpId := ""
+    static lastStablePlugged := ""
+    static pendingPlugged := ""
+    static pendingSince := 0
+    static lastResolveTick := 0
+    static timerFn := 0
+    static RESOLVE_BACKOFF_MS := 10000
+
+    static Start() {
+        cfg := Config.AUDIO_AUTOSWITCH
+        if (!(cfg is Map) || !cfg.Has("enabled") || !cfg["enabled"])
+            return
+        if (cfg["headphoneEndpoint"] = "")
+            return
+
+        this.Stop()
+        try {
+            this.deviceEnumerator := ComObject(AudioEndpoint.CLSID_MMDeviceEnumerator, AudioEndpoint.IID_IMMDeviceEnumerator)
+            this.ResolveHeadphoneId(true)
+            if (this.hpId != "") {
+                state := AudioEndpoint.GetEndpointState(this.deviceEnumerator, this.hpId)
+                if (state != 0)
+                    this.lastStablePlugged := (state = AudioEndpoint.DEVICE_STATE_ACTIVE)
+            }
+            this.timerFn := () => this.Poll()
+            SetTimer(this.timerFn, cfg["pollIntervalMs"])
+        } catch as e {
+            try Logger.Log(Logger.FormatError("AudioWatcher start failed", e))
+            this.Stop()
+        }
+    }
+
+    static Stop() {
+        if (this.timerFn) {
+            try SetTimer(this.timerFn, 0)
+            this.timerFn := 0
+        }
+        this.deviceEnumerator := 0
+        this.hpId := ""
+        this.lastStablePlugged := ""
+        this.pendingPlugged := ""
+        this.pendingSince := 0
+        this.lastResolveTick := 0
+    }
+
+    static ResolveHeadphoneId(force := false) {
+        if (!force && (A_TickCount - this.lastResolveTick) < this.RESOLVE_BACKOFF_MS)
+            return
+        this.lastResolveTick := A_TickCount
+        try {
+            if (!this.deviceEnumerator)
+                this.deviceEnumerator := ComObject(AudioEndpoint.CLSID_MMDeviceEnumerator, AudioEndpoint.IID_IMMDeviceEnumerator)
+            this.hpId := AudioEndpoint.FindEndpointIdByName(
+                this.deviceEnumerator,
+                0,
+                Config.AUDIO_AUTOSWITCH["headphoneEndpoint"],
+                AudioEndpoint.DEVICE_STATE_PRESENT_MASK
+            )
+        } catch {
+            this.hpId := ""
+        }
+    }
+
+    static IsResoundActive() {
+        try {
+            defaultId := AudioEndpoint.GetDefaultEndpointId(this.deviceEnumerator, 0, 0)
+            if (defaultId = "")
+                return false
+            res := AudioEndpoint.FindEndpoint(this.deviceEnumerator, 0, "", defaultId)
+            return InStr(res["defaultName"], "Resound") ? true : false
+        } catch {
+            return false
+        }
+    }
+
+    static Poll() {
+        try {
+            if (!this.deviceEnumerator)
+                this.deviceEnumerator := ComObject(AudioEndpoint.CLSID_MMDeviceEnumerator, AudioEndpoint.IID_IMMDeviceEnumerator)
+
+            if (this.hpId = "") {
+                this.ResolveHeadphoneId()
+                if (this.hpId = "")
+                    return
+            }
+
+            state := AudioEndpoint.GetEndpointState(this.deviceEnumerator, this.hpId)
+            if (state = 0) {
+                this.hpId := ""
+                this.ResolveHeadphoneId()
+                return
+            }
+
+            isPlugged := (state = AudioEndpoint.DEVICE_STATE_ACTIVE)
+            if (this.lastStablePlugged = "") {
+                this.lastStablePlugged := isPlugged
+                return
+            }
+
+            if (isPlugged = this.lastStablePlugged) {
+                this.pendingPlugged := ""
+                this.pendingSince := 0
+                return
+            }
+
+            debounceMs := Config.AUDIO_AUTOSWITCH["debounceMs"]
+            if (this.pendingPlugged != isPlugged) {
+                this.pendingPlugged := isPlugged
+                this.pendingSince := A_TickCount
+                if (debounceMs > 0)
+                    return
+            } else if ((A_TickCount - this.pendingSince) < debounceMs) {
+                return
+            }
+
+            this.lastStablePlugged := isPlugged
+            this.pendingPlugged := ""
+            this.pendingSince := 0
+
+            ; Do not hijack audio while Bluetooth speaker (Resound) is active.
+            if (this.IsResoundActive())
+                return
+
+            if (isPlugged) {
+                profileKey := Config.AUDIO_AUTOSWITCH["pluggedInProfile"]
+                if (AudioActions.SwitchToProfile(profileKey, profileKey)) {
+                    hint := Config.AUDIO_AUTOSWITCH["pluggedInHint"]
+                    if (hint != "")
+                        NotificationManager.ShowTransient(hint, 3500)
+                }
+            } else {
+                profileKey := Config.AUDIO_AUTOSWITCH["unpluggedProfile"]
+                AudioActions.SwitchToProfile(profileKey, profileKey)
+            }
+        } catch as e {
+            try Logger.Log(Logger.FormatError("AudioWatcher poll error", e))
+        }
+    }
+}
+
 
 class AppActions {
     static Run(path, args := "", name := "", workingDir := "") {
@@ -1441,10 +1697,12 @@ class AudioActions {
             p := Config.AUDIO_PROFILES[key]
             playbackFallback := p.Has("playbackFallback") ? p["playbackFallback"] : ""
             micFallback := p.Has("micFallback") ? p["micFallback"] : ""
-            AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"], playbackFallback, micFallback)
-            return
+            initialVolume := p.Has("initialVolume") ? p["initialVolume"] : ""
+            AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"], playbackFallback, micFallback, initialVolume)
+            return true
         }
         NotificationManager.ShowTransient("Audio profile not configured: " . fallbackLabel)
+        return false
     }
 
     static SwitchToSony() {
@@ -1572,6 +1830,8 @@ class UtilityActions {
 Config.Init()
 ErrorHandler.Init()
 AudioEndpoint.Init()
+AudioWatcher.Start()
+OnExit((*) => AudioWatcher.Stop())
 
 ; --- Process PID Registration ---
 try {

@@ -23,6 +23,7 @@
         "mic": "Microphone (Realtek(R) Audio)",
         "micFallback": "",
         "volume": null,
+        "initialVolume": 100,
         "label": "Black Shark V2"
       },
       "resound": {
@@ -41,6 +42,15 @@
         "volume": 100,
         "label": "Heat"
       }
+    },
+    "autoSwitch": {
+      "enabled": true,
+      "pollIntervalMs": 1000,
+      "debounceMs": 700,
+      "headphoneEndpoint": "Headphones (Realtek(R) Audio)",
+      "pluggedInProfile": "sony",
+      "unpluggedProfile": "heat",
+      "pluggedInHint": "Headset plugged in - Ctrl+Shift+X for BlackShark"
     }
   },
   "watchdog": [

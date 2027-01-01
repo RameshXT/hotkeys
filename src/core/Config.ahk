@@ -16,6 +16,7 @@ class Config {
     static AUDIO_MIC_2 := "Microphone (Realtek(R) Audio)"
     static AUDIO_MIC_3 := "Array"
     static AUDIO_PROFILES := Map()
+    static AUDIO_AUTOSWITCH := Map()
 
     static Init() {
         jsonCfg := this.LoadJsonConfig()
@@ -59,6 +60,7 @@ class Config {
                 "mic", this.AUDIO_MIC_2,
                 "micFallback", this.GetMapString(bsCfg, "micFallback", ""),
                 "volume", this.GetMapVolume(bsCfg, "volume", ""),
+                "initialVolume", this.GetMapVolume(bsCfg, "initialVolume", 100),
                 "label", this.GetMapString(bsCfg, "label", "Black Shark V2")
             ),
             "resound", Map(
@@ -77,6 +79,18 @@ class Config {
                 "volume", this.GetMapVolume(heatCfg, "volume", 100),
                 "label", this.GetMapString(heatCfg, "label", "Heat")
             )
+        )
+
+        autoCfg := this.GetSubMap(audio, "autoSwitch")
+        defaultAuto := this.GetMapBool(autoCfg, "enabled", true) ? 1 : 0
+        this.AUDIO_AUTOSWITCH := Map(
+            "enabled", this.GetEnvInt("AHK_AUDIO_AUTOSWITCH_ENABLED", defaultAuto) ? true : false,
+            "pollIntervalMs", Max(250, this.GetMapInt(autoCfg, "pollIntervalMs", 1000)),
+            "debounceMs", Max(0, this.GetMapInt(autoCfg, "debounceMs", 700)),
+            "headphoneEndpoint", this.GetMapString(autoCfg, "headphoneEndpoint", "Headphones (Realtek(R) Audio)"),
+            "pluggedInProfile", this.GetMapString(autoCfg, "pluggedInProfile", "sony"),
+            "unpluggedProfile", this.GetMapString(autoCfg, "unpluggedProfile", "heat"),
+            "pluggedInHint", this.GetMapString(autoCfg, "pluggedInHint", "Headset plugged in - Ctrl+Shift+X for BlackShark")
         )
     }
 

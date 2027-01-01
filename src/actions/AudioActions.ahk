@@ -6,10 +6,12 @@ class AudioActions {
             p := Config.AUDIO_PROFILES[key]
             playbackFallback := p.Has("playbackFallback") ? p["playbackFallback"] : ""
             micFallback := p.Has("micFallback") ? p["micFallback"] : ""
-            AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"], playbackFallback, micFallback)
-            return
+            initialVolume := p.Has("initialVolume") ? p["initialVolume"] : ""
+            AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"], playbackFallback, micFallback, initialVolume)
+            return true
         }
         NotificationManager.ShowTransient("Audio profile not configured: " . fallbackLabel)
+        return false
     }
 
     static SwitchToSony() {

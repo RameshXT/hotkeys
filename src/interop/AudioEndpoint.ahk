@@ -8,6 +8,8 @@ class AudioEndpoint {
     static PKEY_FriendlyName_FMTID := "{A45C254E-DF1C-4EFD-8020-67D146A850E0}"
     static PKEY_FriendlyName_PID := 14
     static DEVICE_STATE_ACTIVE := 1
+    static DEVICE_STATE_UNPLUGGED := 8
+    static DEVICE_STATE_PRESENT_MASK := 9 ; ACTIVE (1) | UNPLUGGED (8) — excludes stale NOTPRESENT/DISABLED entries
 
     static volumeHistory := Map()
     static lastDevice := ""
@@ -89,7 +91,7 @@ class AudioEndpoint {
         return false
     }
 
-    static FindEndpoint(deviceEnumerator, dataFlow, nameSubstr, defaultId := "") {
+    static FindEndpoint(deviceEnumerator, dataFlow, nameSubstr, defaultId := "", stateMask := 1) {
         collection := 0
         targetId := ""
         targetName := ""
@@ -98,7 +100,7 @@ class AudioEndpoint {
         propKey := this.BuildFriendlyNamePropKey()
 
         try {
-            ComCall(3, deviceEnumerator, "int", dataFlow, "uint", this.DEVICE_STATE_ACTIVE, "ptr*", &collection := 0)
+            ComCall(3, deviceEnumerator, "int", dataFlow, "uint", stateMask, "ptr*", &collection := 0)
             count := 0
             ComCall(3, collection, "uint*", &count)
 
@@ -163,6 +165,101 @@ class AudioEndpoint {
         return Map("id", targetId, "name", targetName, "defaultName", defaultName)
     }
 
+    static FindEndpointIdByName(deviceEnumerator, dataFlow, nameSubstr, stateMask := 9) {
+        collection := 0
+        bestId := ""
+        bestExact := false
+        bestActive := false
+        propKey := this.BuildFriendlyNamePropKey()
+
+        try {
+            ComCall(3, deviceEnumerator, "int", dataFlow, "uint", stateMask, "ptr*", &collection := 0)
+            count := 0
+            ComCall(3, collection, "uint*", &count)
+
+            loop count {
+                device := 0
+                propertyStore := 0
+                idPtr := 0
+                propVariant := Buffer(24, 0)
+                try {
+                    ComCall(4, collection, "uint", A_Index - 1, "ptr*", &device := 0)
+                    if (!device)
+                        continue
+
+                    ComCall(5, device, "ptr*", &idPtr)
+                    id := (idPtr) ? StrGet(idPtr, "UTF-16") : ""
+                    if (idPtr) {
+                        DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
+                        idPtr := 0
+                    }
+
+                    state := 0
+                    ComCall(6, device, "uint*", &state)
+                    isActive := (state = this.DEVICE_STATE_ACTIVE)
+
+                    ComCall(4, device, "uint", 0, "ptr*", &propertyStore := 0)
+                    if (!propertyStore)
+                        continue
+
+                    ComCall(5, propertyStore, "ptr", propKey, "ptr", propVariant)
+                    friendlyName := ""
+                    if (NumGet(propVariant, 0, "ushort") = 31) {
+                        namePtr := NumGet(propVariant, 8, "ptr")
+                        if (namePtr)
+                            friendlyName := StrGet(namePtr, "UTF-16")
+                    }
+                    DllCall("Ole32\PropVariantClear", "ptr", propVariant)
+
+                    isExact := (StrCompare(friendlyName, nameSubstr, false) = 0)
+                    if (!isExact && !InStr(friendlyName, nameSubstr))
+                        continue
+
+                    ; Prefer exact name match, then ACTIVE over UNPLUGGED.
+                    if (bestId = ""
+                        || (isExact && !bestExact)
+                        || (isExact = bestExact && isActive && !bestActive)) {
+                        bestId := id
+                        bestExact := isExact
+                        bestActive := isActive
+                        if (bestExact && bestActive)
+                            break
+                    }
+                } finally {
+                    DllCall("Ole32\PropVariantClear", "ptr", propVariant)
+                    if (idPtr)
+                        DllCall("Ole32\CoTaskMemFree", "ptr", idPtr)
+                    if (propertyStore)
+                        ObjRelease(propertyStore)
+                    if (device)
+                        ObjRelease(device)
+                }
+            }
+        } finally {
+            if (collection)
+                ObjRelease(collection)
+        }
+        return bestId
+    }
+
+    static GetEndpointState(deviceEnumerator, endpointId) {
+        if (endpointId = "")
+            return 0
+        device := 0
+        state := 0
+        try {
+            ComCall(5, deviceEnumerator, "str", endpointId, "ptr*", &device := 0)
+            if (device)
+                ComCall(6, device, "uint*", &state)
+        } catch {
+            return 0
+        } finally {
+            if (device)
+                ObjRelease(device)
+        }
+        return state
+    }
+
     static SetDefaultEndpointAllRoles(policyConfig, endpointId) {
         ComCall(13, policyConfig, "str", endpointId, "uint", 0)
         ComCall(13, policyConfig, "str", endpointId, "uint", 1)
@@ -214,7 +311,7 @@ class AudioEndpoint {
         return fbRes
     }
 
-    static SwitchOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "") {
+    static SwitchOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "", initialVolume := "") {
         if (deviceNameSubstr = "") {
             NotificationManager.ShowTransient("Audio device name is empty")
             return
@@ -257,6 +354,9 @@ class AudioEndpoint {
                     SoundSetVolume(targetVolume, , targetName)
                 } else if (this.volumeHistory.Has(dispName)) {
                     SoundSetVolume(this.volumeHistory[dispName], , targetName)
+                } else if (initialVolume != "") {
+                    SoundSetVolume(initialVolume, , targetName)
+                    this.volumeHistory[dispName] := initialVolume
                 }
             } catch as e {
                 statusMsg .= " (vol error)"
@@ -286,6 +386,6 @@ class AudioEndpoint {
     }
 }
 
-SetAudioOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "") {
-    AudioEndpoint.SwitchOutput(deviceNameSubstr, targetVolume, friendlyNameOverride, micNameSubstr, fallbackDeviceSubstr, fallbackMicSubstr)
+SetAudioOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "", initialVolume := "") {
+    AudioEndpoint.SwitchOutput(deviceNameSubstr, targetVolume, friendlyNameOverride, micNameSubstr, fallbackDeviceSubstr, fallbackMicSubstr, initialVolume)
 }

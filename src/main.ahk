@@ -19,6 +19,7 @@ SetWorkingDir A_ScriptDir
 #Include "managers\AppResolver.ahk"
 #Include "managers\GestureManager.ahk"
 #Include "managers\WindowManager.ahk"
+#Include "managers\AudioWatcher.ahk"
 
 #Include "actions\AppActions.ahk"
 #Include "actions\AudioActions.ahk"
@@ -28,6 +29,8 @@ SetWorkingDir A_ScriptDir
 Config.Init()
 ErrorHandler.Init()
 AudioEndpoint.Init()
+AudioWatcher.Start()
+OnExit((*) => AudioWatcher.Stop())
 
 ; --- Process PID Registration ---
 try {
