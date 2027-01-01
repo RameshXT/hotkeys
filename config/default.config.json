@@ -11,25 +11,33 @@
     "devices": {
       "sony": {
         "playback": "Surround",
+        "playbackFallback": "Headphones (Realtek(R) Audio)",
         "mic": "Microphone (Realtek(R) Audio)",
+        "micFallback": "",
         "volume": 30,
         "label": "Sony MDRX-50"
       },
       "blackShark": {
         "playback": "Surround",
-        "mic": "Razer",
+        "playbackFallback": "Headphones (Realtek(R) Audio)",
+        "mic": "Microphone (Realtek(R) Audio)",
+        "micFallback": "",
         "volume": null,
         "label": "Black Shark V2"
       },
       "resound": {
         "playback": "Headphones (Resound)",
+        "playbackFallback": "",
         "mic": "Microphone (Realtek(R) Audio)",
+        "micFallback": "",
         "volume": 100,
         "label": "Resound"
       },
       "heat": {
         "playback": "Speakers (Realtek",
+        "playbackFallback": "",
         "mic": "Microphone (Realtek(R) Audio)",
+        "micFallback": "",
         "volume": 100,
         "label": "Heat"
       }

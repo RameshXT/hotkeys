@@ -13,7 +13,7 @@ class Config {
     static AUDIO_DEVICE_2 := "Headphones (Resound)"
     static AUDIO_DEVICE_3 := "Speakers (Realtek"
     static AUDIO_MIC_1 := "Microphone (Realtek(R) Audio)"
-    static AUDIO_MIC_2 := "Razer"
+    static AUDIO_MIC_2 := "Microphone (Realtek(R) Audio)"
     static AUDIO_MIC_3 := "Array"
     static AUDIO_PROFILES := Map()
 
@@ -41,31 +41,39 @@ class Config {
         this.AUDIO_DEVICE_2 := this.GetEnvString("AHK_AUDIO_DEVICE_2", this.GetMapString(resoundCfg, "playback", "Headphones (Resound)"))
         this.AUDIO_DEVICE_3 := this.GetEnvString("AHK_AUDIO_DEVICE_3", this.GetMapString(heatCfg, "playback", "Speakers (Realtek"))
         this.AUDIO_MIC_1 := this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(sonyCfg, "mic", "Microphone (Realtek(R) Audio)"))
-        this.AUDIO_MIC_2 := this.GetEnvString("AHK_AUDIO_MIC_2", this.GetMapString(bsCfg, "mic", "Razer"))
+        this.AUDIO_MIC_2 := this.GetEnvString("AHK_AUDIO_MIC_2", this.GetMapString(bsCfg, "mic", "Microphone (Realtek(R) Audio)"))
         this.AUDIO_MIC_3 := this.GetEnvString("AHK_AUDIO_MIC_3", "Array")
 
         this.AUDIO_PROFILES := Map(
             "sony", Map(
                 "playback", this.AUDIO_DEVICE_1,
+                "playbackFallback", this.GetMapString(sonyCfg, "playbackFallback", "Headphones (Realtek(R) Audio)"),
                 "mic", this.AUDIO_MIC_1,
+                "micFallback", this.GetMapString(sonyCfg, "micFallback", ""),
                 "volume", this.GetMapVolume(sonyCfg, "volume", 30),
                 "label", this.GetMapString(sonyCfg, "label", "Sony MDRX-50")
             ),
             "blackShark", Map(
                 "playback", this.GetEnvString("AHK_AUDIO_DEVICE_1", this.GetMapString(bsCfg, "playback", "Surround")),
+                "playbackFallback", this.GetMapString(bsCfg, "playbackFallback", "Headphones (Realtek(R) Audio)"),
                 "mic", this.AUDIO_MIC_2,
+                "micFallback", this.GetMapString(bsCfg, "micFallback", ""),
                 "volume", this.GetMapVolume(bsCfg, "volume", ""),
                 "label", this.GetMapString(bsCfg, "label", "Black Shark V2")
             ),
             "resound", Map(
                 "playback", this.AUDIO_DEVICE_2,
+                "playbackFallback", this.GetMapString(resoundCfg, "playbackFallback", ""),
                 "mic", this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(resoundCfg, "mic", "Microphone (Realtek(R) Audio)")),
+                "micFallback", this.GetMapString(resoundCfg, "micFallback", ""),
                 "volume", this.GetMapVolume(resoundCfg, "volume", 100),
                 "label", this.GetMapString(resoundCfg, "label", "Resound")
             ),
             "heat", Map(
                 "playback", this.AUDIO_DEVICE_3,
+                "playbackFallback", this.GetMapString(heatCfg, "playbackFallback", ""),
                 "mic", this.GetEnvString("AHK_AUDIO_MIC_1", this.GetMapString(heatCfg, "mic", "Microphone (Realtek(R) Audio)")),
+                "micFallback", this.GetMapString(heatCfg, "micFallback", ""),
                 "volume", this.GetMapVolume(heatCfg, "volume", 100),
                 "label", this.GetMapString(heatCfg, "label", "Heat")
             )

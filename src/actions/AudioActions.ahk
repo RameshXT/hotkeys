@@ -4,7 +4,9 @@ class AudioActions {
     static SwitchToProfile(key, fallbackLabel) {
         if (Config.AUDIO_PROFILES.Has(key)) {
             p := Config.AUDIO_PROFILES[key]
-            AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"])
+            playbackFallback := p.Has("playbackFallback") ? p["playbackFallback"] : ""
+            micFallback := p.Has("micFallback") ? p["micFallback"] : ""
+            AudioEndpoint.SwitchOutput(p["playback"], p["volume"], p["label"], p["mic"], playbackFallback, micFallback)
             return
         }
         NotificationManager.ShowTransient("Audio profile not configured: " . fallbackLabel)

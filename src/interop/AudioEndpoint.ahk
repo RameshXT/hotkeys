@@ -27,8 +27,9 @@ class AudioEndpoint {
 
             for _, profile in Config.AUDIO_PROFILES {
                 if (InStr(defaultName, profile["playback"])) {
-                    ; Surround is shared by Sony and Black Shark V2, so leave lastDevice empty until switched.
-                    if (profile["playback"] != Config.AUDIO_DEVICE_1) {
+                    ; Surround and its fallback are shared across profiles, so leave lastDevice empty until switched.
+                    fb := profile.Has("playbackFallback") ? profile["playbackFallback"] : ""
+                    if (profile["playback"] != Config.AUDIO_DEVICE_1 && (fb = "" || !InStr(defaultName, fb))) {
                         this.lastDevice := profile["label"]
                         try this.volumeHistory[this.lastDevice] := SoundGetVolume("", defaultName)
                     }
@@ -50,12 +51,12 @@ class AudioEndpoint {
         return propKey
     }
 
-    static GetDefaultEndpointId(deviceEnumerator, dataFlow) {
+    static GetDefaultEndpointId(deviceEnumerator, dataFlow, role := 0) {
         defaultDevice := 0
         idPtr := 0
         defaultId := ""
         try {
-            ComCall(4, deviceEnumerator, "int", dataFlow, "int", 0, "ptr*", &defaultDevice := 0)
+            ComCall(4, deviceEnumerator, "int", dataFlow, "int", role, "ptr*", &defaultDevice := 0)
             if (defaultDevice) {
                 ComCall(5, defaultDevice, "ptr*", &idPtr)
                 if (idPtr) {
@@ -72,6 +73,20 @@ class AudioEndpoint {
                 ObjRelease(defaultDevice)
         }
         return defaultId
+    }
+
+    static IsDeviceHealthy(nameSubstr) {
+        if (InStr(nameSubstr, "Surround") && !ProcessExist("rzappengine.exe") && !ProcessExist("RZSurroundHelper.exe"))
+            return false
+        return true
+    }
+
+    static NeedsRoleSwitch(deviceEnumerator, dataFlow, targetId) {
+        for role in [0, 1, 2] {
+            if (this.GetDefaultEndpointId(deviceEnumerator, dataFlow, role) != targetId)
+                return true
+        }
+        return false
     }
 
     static FindEndpoint(deviceEnumerator, dataFlow, nameSubstr, defaultId := "") {
@@ -154,7 +169,52 @@ class AudioEndpoint {
         ComCall(13, policyConfig, "str", endpointId, "uint", 2)
     }
 
-    static SwitchOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "") {
+    static TrySwitchEndpoint(deviceEnumerator, policyConfig, dataFlow, nameSubstr, defaultId, checkHealth := false) {
+        if (checkHealth && !this.IsDeviceHealthy(nameSubstr)) {
+            return Map("ok", false, "reason", "service not running", "id", "", "name", "", "defaultName", "")
+        }
+
+        match := this.FindEndpoint(deviceEnumerator, dataFlow, nameSubstr, defaultId)
+        targetId := match["id"]
+        targetName := match["name"]
+        defaultName := match["defaultName"]
+
+        if (targetId = "") {
+            return Map("ok", false, "reason", "not found", "id", "", "name", "", "defaultName", defaultName)
+        }
+
+        if (this.NeedsRoleSwitch(deviceEnumerator, dataFlow, targetId)) {
+            try {
+                this.SetDefaultEndpointAllRoles(policyConfig, targetId)
+            } catch as e {
+                try Logger.Log(Logger.FormatError("Endpoint switch failed for " . targetName, e))
+                return Map("ok", false, "reason", "switch failed", "id", targetId, "name", targetName, "defaultName", defaultName, "error", e)
+            }
+        }
+
+        return Map("ok", true, "id", targetId, "name", targetName, "defaultName", defaultName, "usedFallback", false, "fallbackReason", "")
+    }
+
+    static SwitchWithFallback(deviceEnumerator, policyConfig, dataFlow, primary, fallback, defaultId, checkHealth := false) {
+        res := this.TrySwitchEndpoint(deviceEnumerator, policyConfig, dataFlow, primary, defaultId, checkHealth)
+        if (res["ok"] || fallback = "" || fallback = primary)
+            return res
+
+        fbRes := this.TrySwitchEndpoint(deviceEnumerator, policyConfig, dataFlow, fallback, defaultId, false)
+        if (fbRes["defaultName"] = "" && res["defaultName"] != "")
+            fbRes["defaultName"] := res["defaultName"]
+
+        if (fbRes["ok"]) {
+            fbRes["usedFallback"] := true
+            fbRes["fallbackReason"] := res["reason"]
+            return fbRes
+        }
+
+        fbRes["reason"] := res["reason"] . "; fallback " . fallback . " " . fbRes["reason"]
+        return fbRes
+    }
+
+    static SwitchOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "") {
         if (deviceNameSubstr = "") {
             NotificationManager.ShowTransient("Audio device name is empty")
             return
@@ -164,34 +224,33 @@ class AudioEndpoint {
         policyConfig := 0
         try {
             deviceEnumerator := ComObject(this.CLSID_MMDeviceEnumerator, this.IID_IMMDeviceEnumerator)
-            defaultId := this.GetDefaultEndpointId(deviceEnumerator, 0)
-            renderMatch := this.FindEndpoint(deviceEnumerator, 0, deviceNameSubstr, defaultId)
-            targetId := renderMatch["id"]
-            targetName := renderMatch["name"]
-            defaultFriendlyName := renderMatch["defaultName"]
+            defaultId := this.GetDefaultEndpointId(deviceEnumerator, 0, 0)
 
-            if (targetId = "") {
-                NotificationManager.ShowTransient("Audio device not found: " . deviceNameSubstr)
-                return
-            }
-
-            if (this.lastDevice != "" && defaultFriendlyName != "") {
-                try this.volumeHistory[this.lastDevice] := SoundGetVolume("", defaultFriendlyName)
-            }
-
-            policyConfig := ComObject(this.CLSID_PolicyConfigClient, this.IID_IPolicyConfig)
-            if (targetId != defaultId) {
-                try {
-                    this.SetDefaultEndpointAllRoles(policyConfig, targetId)
-                } catch as e {
-                    NotificationManager.ShowTransient("Could not switch default audio device")
-                    ErrorHandler.HandleLaunchError("Audio device switch failed", e)
-                    return
+            ; Read current default name before switching so history stays accurate even on health-check fallback.
+            prevDefaultName := ""
+            if (this.lastDevice != "" && defaultId != "") {
+                prevMatch := this.FindEndpoint(deviceEnumerator, 0, "", defaultId)
+                prevDefaultName := prevMatch["defaultName"]
+                if (prevDefaultName != "") {
+                    try this.volumeHistory[this.lastDevice] := SoundGetVolume("", prevDefaultName)
                 }
             }
 
+            policyConfig := ComObject(this.CLSID_PolicyConfigClient, this.IID_IPolicyConfig)
+            renderRes := this.SwitchWithFallback(deviceEnumerator, policyConfig, 0, deviceNameSubstr, fallbackDeviceSubstr, defaultId, true)
+
+            if (!renderRes["ok"]) {
+                NotificationManager.ShowTransient("Audio device unavailable: " . deviceNameSubstr . " (" . renderRes["reason"] . ")")
+                if (renderRes.Has("error"))
+                    ErrorHandler.HandleLaunchError("Audio device switch failed", renderRes["error"])
+                return
+            }
+
+            targetName := renderRes["name"]
             dispName := (friendlyNameOverride != "") ? friendlyNameOverride : targetName
             statusMsg := "Active: " . dispName
+            if (renderRes["usedFallback"])
+                statusMsg .= " [fallback: " . targetName . "]"
 
             try {
                 if (targetVolume != "") {
@@ -206,18 +265,14 @@ class AudioEndpoint {
             this.lastDevice := dispName
 
             if (micNameSubstr != "") {
-                defaultMicId := this.GetDefaultEndpointId(deviceEnumerator, 1)
-                micMatch := this.FindEndpoint(deviceEnumerator, 1, micNameSubstr, defaultMicId)
-                micId := micMatch["id"]
-                if (micId = "") {
-                    statusMsg .= " | mic not found: " . micNameSubstr
-                } else if (micId != defaultMicId) {
-                    try {
-                        this.SetDefaultEndpointAllRoles(policyConfig, micId)
-                    } catch as e {
-                        statusMsg .= " (mic switch failed)"
-                        ErrorHandler.HandleLaunchError("Microphone switch failed", e)
-                    }
+                defaultMicId := this.GetDefaultEndpointId(deviceEnumerator, 1, 0)
+                micRes := this.SwitchWithFallback(deviceEnumerator, policyConfig, 1, micNameSubstr, fallbackMicSubstr, defaultMicId, false)
+                if (!micRes["ok"]) {
+                    statusMsg .= " | mic error: " . micNameSubstr . " (" . micRes["reason"] . ")"
+                    if (micRes.Has("error"))
+                        ErrorHandler.HandleLaunchError("Microphone switch failed", micRes["error"])
+                } else if (micRes["usedFallback"]) {
+                    statusMsg .= " [mic fallback: " . micRes["name"] . "]"
                 }
             }
 
@@ -231,6 +286,6 @@ class AudioEndpoint {
     }
 }
 
-SetAudioOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "") {
-    AudioEndpoint.SwitchOutput(deviceNameSubstr, targetVolume, friendlyNameOverride, micNameSubstr)
+SetAudioOutput(deviceNameSubstr, targetVolume := "", friendlyNameOverride := "", micNameSubstr := "", fallbackDeviceSubstr := "", fallbackMicSubstr := "") {
+    AudioEndpoint.SwitchOutput(deviceNameSubstr, targetVolume, friendlyNameOverride, micNameSubstr, fallbackDeviceSubstr, fallbackMicSubstr)
 }
